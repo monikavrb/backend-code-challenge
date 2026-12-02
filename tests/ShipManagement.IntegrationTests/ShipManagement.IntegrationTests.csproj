@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="Dapper" />
+    <PackageReference Include="Microsoft.Data.SqlClient" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ShipManagement.Api\ShipManagement.Api.csproj" />
+    <ProjectReference Include="..\..\src\ShipManagement.DbMigrator\ShipManagement.DbMigrator.csproj" />
+  </ItemGroup>
+
+</Project>

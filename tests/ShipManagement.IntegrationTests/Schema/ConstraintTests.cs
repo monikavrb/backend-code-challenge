@@ -1,0 +1,82 @@
+using ShipManagement.IntegrationTests.Support;
+
+namespace ShipManagement.IntegrationTests.Schema;
+
+public class ConstraintTests(DatabaseFixture database)
+{
+    private const int NullNotAllowed = 515;
+    private const int ConstraintViolation = 547;
+    private const int DuplicateKey = 2627;
+    private const int InvalidInput = 50400;
+
+    public static TheoryData<string, int> RejectedStatements => new()
+    {
+        // Amounts
+        { "INSERT INTO dbo.Budgets (ShipCode, AccountNumber, AccountPeriod, BudgetValue) VALUES ('SHIP01', '7120000', '2025-01-01', -0.01)", ConstraintViolation },
+        { "INSERT INTO dbo.AccountTransactions (ShipCode, AccountNumber, AccountPeriod, ActualValue) VALUES ('SHIP01', '7120000', '2025-01-01', -0.01)", ConstraintViolation },
+        { "INSERT INTO dbo.Budgets (ShipCode, AccountNumber, AccountPeriod, BudgetValue) VALUES ('SHIP01', '7120000', '2025-01-01', NULL)", NullNotAllowed },
+        { "INSERT INTO dbo.AccountTransactions (ShipCode, AccountNumber, AccountPeriod, ActualValue) VALUES ('SHIP01', '7120000', '2025-01-01', NULL)", NullNotAllowed },
+
+        // Posting to a parent or unknown account, an unknown ship, or a date inside the month
+        { "INSERT INTO dbo.Budgets (ShipCode, AccountNumber, AccountPeriod, BudgetValue) VALUES ('SHIP01', '7100000', '2025-01-01', 1)", ConstraintViolation },
+        { "INSERT INTO dbo.AccountTransactions (ShipCode, AccountNumber, AccountPeriod, ActualValue) VALUES ('SHIP01', '7000000', '2025-01-01', 1)", ConstraintViolation },
+        { "INSERT INTO dbo.Budgets (ShipCode, AccountNumber, AccountPeriod, BudgetValue) VALUES ('SHIP01', '1234567', '2025-01-01', 1)", ConstraintViolation },
+        { "INSERT INTO dbo.Budgets (ShipCode, AccountNumber, AccountPeriod, BudgetValue) VALUES ('NOPE', '7120000', '2025-01-01', 1)", ConstraintViolation },
+        { "INSERT INTO dbo.Budgets (ShipCode, AccountNumber, AccountPeriod, BudgetValue) VALUES ('SHIP01', '7120000', '2025-01-15', 1)", ConstraintViolation },
+        { "INSERT INTO dbo.AccountTransactions (ShipCode, AccountNumber, AccountPeriod, ActualValue) VALUES ('SHIP01', '7120000', '2025-01-15', 1)", ConstraintViolation },
+
+        // Chart of accounts
+        { "INSERT INTO dbo.ChartOfAccounts (AccountNumber, AccountDescription, AccountType, ParentAccountNumber) VALUES ('8000001', N'x', 'Child', NULL)", ConstraintViolation },
+        { "INSERT INTO dbo.ChartOfAccounts (AccountNumber, AccountDescription, AccountType, ParentAccountNumber) VALUES ('8000002', N'x', 'Child', '7120000')", ConstraintViolation },
+        { "INSERT INTO dbo.ChartOfAccounts (AccountNumber, AccountDescription, AccountType, ParentAccountNumber) VALUES ('8000003', N'x', 'Parent', '8000003')", ConstraintViolation },
+        { "INSERT INTO dbo.ChartOfAccounts (AccountNumber, AccountDescription, AccountType, ParentAccountNumber) VALUES ('8000004', N'x', 'Other', '7000000')", ConstraintViolation },
+        { "INSERT INTO dbo.ChartOfAccounts (AccountNumber, AccountDescription, AccountType, ParentAccountNumber) VALUES ('80A0005', N'x', 'Child', '7100000')", ConstraintViolation },
+        { "UPDATE dbo.ChartOfAccounts SET AccountType = 'Parent' WHERE AccountNumber = '7120000'", ConstraintViolation },
+        { "UPDATE dbo.ChartOfAccounts SET AccountType = 'Child' WHERE AccountNumber = '7100000'", ConstraintViolation },
+
+        // Ships
+        { "INSERT INTO dbo.Ships (ShipCode, ShipName, FiscalYearCode) VALUES ('SHIP01', N'x', '0112')", DuplicateKey },
+        { "INSERT INTO dbo.Ships (ShipCode, ShipName, FiscalYearCode) VALUES ('BADFY1', N'x', '0411')", ConstraintViolation },
+        { "INSERT INTO dbo.Ships (ShipCode, ShipName, FiscalYearCode) VALUES ('BADFY2', N'x', 'ABCD')", ConstraintViolation },
+        { "INSERT INTO dbo.Ships (ShipCode, ShipName, FiscalYearCode) VALUES ('BAD-1', N'x', '0112')", ConstraintViolation },
+        { "INSERT INTO dbo.Ships (ShipCode, ShipName, FiscalYearCode) VALUES ('BADNAME', N'  ', '0112')", ConstraintViolation },
+        { "INSERT INTO dbo.Ships (ShipCode, ShipName, FiscalYearCode, Status) VALUES ('BADSTAT', N'x', '0112', 'Sunk')", ConstraintViolation },
+
+        // Crew
+        { "INSERT INTO dbo.CrewMembers (CrewMemberId, FirstName, LastName, BirthDate, NationalityId, CurrentRankId) VALUES ('BADRANK1', N'x', N'x', '1990-01-01', 1, NULL)", NullNotAllowed },
+        { "INSERT INTO dbo.CrewMembers (CrewMemberId, FirstName, LastName, BirthDate, NationalityId, CurrentRankId) VALUES ('BADRANK2', N'x', N'x', '1990-01-01', 1, 999)", ConstraintViolation },
+        { "INSERT INTO dbo.CrewServiceHistory (CrewMemberId, RankId, ShipCode, SignOnDate, SignOffDate, EndOfContractDate) VALUES ('CREW001', 1, 'SHIP02', '2025-05-02', '2025-05-01', '2025-09-01')", ConstraintViolation },
+        { "INSERT INTO dbo.CrewServiceHistory (CrewMemberId, RankId, ShipCode, SignOnDate, SignOffDate, EndOfContractDate) VALUES ('CREW001', 1, 'SHIP02', '2025-05-02', NULL, '2025-05-01')", ConstraintViolation },
+        { "INSERT INTO dbo.CrewServiceHistory (CrewMemberId, RankId, ShipCode, SignOnDate, SignOffDate, EndOfContractDate) VALUES ('CREW001', 1, 'SHIP01', '2025-04-05', NULL, '2025-09-01')", DuplicateKey },
+        { "INSERT INTO dbo.CrewServiceHistory (CrewMemberId, RankId, ShipCode, SignOnDate, SignOffDate, EndOfContractDate) VALUES ('NOBODY', 1, 'SHIP01', '2025-05-02', NULL, '2025-09-01')", ConstraintViolation },
+        { "INSERT INTO dbo.CrewServiceHistory (CrewMemberId, RankId, ShipCode, SignOnDate, SignOffDate, EndOfContractDate) VALUES ('CREW001', 999, 'SHIP01', '2025-05-02', NULL, '2025-09-01')", ConstraintViolation },
+
+        // Roles and users
+        { "INSERT INTO dbo.Roles (RoleId, RoleName) VALUES (0, N'Zero')", ConstraintViolation },
+        { "INSERT INTO dbo.Roles (RoleId, RoleName) VALUES (1, N'Duplicate id')", DuplicateKey },
+        { "INSERT INTO dbo.Roles (RoleName) VALUES (N'No id')", NullNotAllowed },
+        { "INSERT INTO dbo.Users (FullName, RoleId) VALUES (N'  ', 1)", ConstraintViolation },
+        { "INSERT INTO dbo.Users (FullName, RoleId) VALUES (N'x', 255)", ConstraintViolation },
+        { "EXEC api.User_Create N'x', 255", InvalidInput },
+        { "EXEC api.User_Create N'x', 300", InvalidInput },
+        { "EXEC api.User_Create N'x', NULL", InvalidInput },
+        { "INSERT INTO dbo.UserShips (UserId, ShipCode) VALUES (1, 'NOPE')", ConstraintViolation },
+    };
+
+    [Theory]
+    [MemberData(nameof(RejectedStatements))]
+    public async Task Invalid_data_is_rejected_by_the_database(string statement, int expectedError) =>
+        Assert.Equal(expectedError, await database.ErrorNumberAsync(statement));
+
+    [Fact]
+    public async Task Several_rows_for_one_period_are_allowed()
+    {
+        var ship = await database.AddShipAsync();
+
+        await database.AddBudgetAsync(ship, "7135000", "2025-01", 0);
+        await database.AddBudgetAsync(ship, "7135000", "2025-01", 1000);
+
+        Assert.Equal(
+            2, await database.ScalarAsync<int>("SELECT COUNT(*) FROM dbo.Budgets WHERE ShipCode = @ship;", new { ship }));
+    }
+}
