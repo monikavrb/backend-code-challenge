@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      # Used only by the throwaway database container of this job.
+      SA_PASSWORD: Ci-Only-Passw0rd
+    services:
+      sql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_PID: Express
+          MSSQL_SA_PASSWORD: Ci-Only-Passw0rd
+        ports:
+          - 1433:1433
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Ci-Only-Passw0rd -Q 'SELECT 1' -b"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet build ShipManagement.slnx -warnaserror
+      - run: dotnet test --solution ShipManagement.slnx --no-build
+        env:
+          TEST_SQL_CONNECTION: Server=127.0.0.1,1433;User Id=sa;Password=${{ env.SA_PASSWORD }};TrustServerCertificate=true
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the stack
+        run: |
+          cp .env.example .env
+          docker compose up --build --detach
+      - name: Call the API
+        run: |
+          curl --silent --show-error --fail --retry 30 --retry-delay 2 --retry-all-errors http://localhost:8080/health
+          api="http://localhost:8080/api/v1/ships/SHIP01"
+          key="X-Api-Key: replace-this-api-key"
+          curl --silent --show-error --fail --header "$key" "$api/crew?pageSize=1" | grep --quiet '"totalCount":22'
+          curl --silent --show-error --fail --header "$key" "$api/financial-reports/detail?period=2025-07" | grep --quiet '"accountNumber":"7100000"'
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' "$api")" = 401
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs
+      - name: Stop the stack
+        if: always()
+        run: docker compose down --volumes
