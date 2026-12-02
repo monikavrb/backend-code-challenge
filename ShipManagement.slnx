@@ -5,4 +5,7 @@
     <Project Path="src/ShipManagement.DbMigrator/ShipManagement.DbMigrator.csproj" />
     <Project Path="src/ShipManagement.Infrastructure/ShipManagement.Infrastructure.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ShipManagement.UnitTests/ShipManagement.UnitTests.csproj" />
+  </Folder>
 </Solution>
