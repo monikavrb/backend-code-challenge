@@ -1,0 +1,79 @@
+using System.ComponentModel.DataAnnotations;
+using ShipManagement.Core.Models;
+using ShipManagement.Core.Validation;
+
+namespace ShipManagement.Core.Requests;
+
+public sealed class CreateUserRequest
+{
+    [Required]
+    [StringLength(100)]
+    public string? Name { get; init; }
+
+    /// <summary>Id of an existing role, as listed by GET /api/v1/roles.</summary>
+    [Required]
+    [Range(1, byte.MaxValue)]
+    public int? RoleId { get; init; }
+}
+
+public sealed class CreateShipRequest
+{
+    [Required]
+    [ShipCode]
+    public string? Code { get; init; }
+
+    [Required]
+    [StringLength(100)]
+    public string? Name { get; init; }
+
+    /// <summary>Start month followed by end month, for example 0112 or 0403.</summary>
+    [Required]
+    [FiscalYearCode]
+    public string? FiscalYear { get; init; }
+
+    [EnumDataType(typeof(ShipStatus))]
+    public ShipStatus Status { get; init; } = ShipStatus.Active;
+}
+
+public class PageQuery
+{
+    public const int DefaultPageSize = 20;
+    public const int MaximumPageSize = 100;
+
+    [Range(1, int.MaxValue)]
+    public int PageNumber { get; init; } = 1;
+
+    [Range(1, MaximumPageSize)]
+    public int PageSize { get; init; } = DefaultPageSize;
+
+    public PageRequest ToPageRequest() => new(PageNumber, PageSize);
+}
+
+public sealed class ShipListQuery : PageQuery
+{
+    /// <summary>Ships of every status are returned unless Active or Inactive is requested.</summary>
+    [EnumDataType(typeof(ShipStatusFilter))]
+    public ShipStatusFilter Status { get; init; } = ShipStatusFilter.All;
+}
+
+public sealed class CrewListQuery : PageQuery
+{
+    /// <summary>Column to sort by. Rank seniority is used when omitted.</summary>
+    [EnumDataType(typeof(CrewSortField))]
+    public CrewSortField? SortBy { get; init; }
+
+    [EnumDataType(typeof(SortDirection))]
+    public SortDirection SortDirection { get; init; } = SortDirection.Asc;
+
+    /// <summary>Text to find in any column except Status. Dates match partially, for example 05 Apr.</summary>
+    [StringLength(100)]
+    public string? Search { get; init; }
+}
+
+public sealed class FinancialReportQuery
+{
+    /// <summary>Accounting period as yyyy-MM.</summary>
+    [Required]
+    [AccountPeriod]
+    public string? Period { get; init; }
+}

@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/ShipManagement.Core/ShipManagement.Core.csproj" />
     <Project Path="src/ShipManagement.DbMigrator/ShipManagement.DbMigrator.csproj" />
   </Folder>
 </Solution>
