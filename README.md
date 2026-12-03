@@ -132,6 +132,7 @@ Functions hold the reusable rules: age, crew status, fiscal year start, account 
 - The API is stateless, so it can run as several instances. All calls are asynchronous and cancellable.
 - A filtered index covers open service rows per ship. Covering indexes serve the report's ship and period range.
 - Roll-ups are calculated when requested. If volumes grew, monthly totals per ship and account could be stored without changing the API.
+- Every response is sent with `Cache-Control: no-store`. The API key travels in a custom header that shared caches do not treat as private, so a proxy could otherwise store a response and serve it to a caller without a key. No endpoint is exempt, because any entity may change at any time.
 - Duplicate ships and repeated assignments are handled by constraints and locking, and tested with concurrent requests.
 
 ## Interpretations

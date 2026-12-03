@@ -347,6 +347,51 @@ public sealed class ApiTests : IDisposable
         Assert.Equal(ProblemJson, response.Content.Headers.ContentType?.MediaType);
     }
 
+    // Caching
+
+    [Theory]
+    [InlineData("/api/v1/roles")]
+    [InlineData("/api/v1/ships/SHIP01")]
+    [InlineData("/api/v1/ships/SHIP01/financial-reports/detail?period=2025-07")]
+    [InlineData("/api/v1/ships/BAD-CODE")]
+    [InlineData("/api/v1/nothing")]
+    public async Task Responses_are_not_stored(string path)
+    {
+        _factory.Roles.ListAsync(Arg.Any<CancellationToken>()).Returns([]);
+        _factory.Ships.GetByCodeAsync("SHIP01", Arg.Any<CancellationToken>()).Returns(TestData.Ship());
+        _factory.Reports.GetDetailAsync("SHIP01", new DateOnly(2025, 7, 1), Arg.Any<CancellationToken>())
+            .Returns(TestData.Report());
+
+        var response = await _client.GetAsync(path, Token);
+
+        Assert.True(response.Headers.CacheControl?.NoStore, $"{(int)response.StatusCode} {path}");
+    }
+
+    [Fact]
+    public async Task Failures_are_not_stored()
+    {
+        _factory.Ships.GetByCodeAsync("SHIP01", Arg.Any<CancellationToken>())
+            .ThrowsAsync(new InvalidOperationException());
+
+        var response = await _client.GetAsync("/api/v1/ships/SHIP01", Token);
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+    }
+
+    [Theory]
+    [InlineData("/api/v1/ships")]
+    [InlineData("/api/v1/roles")]
+    [InlineData("/swagger/v1/swagger.json")]
+    public async Task Responses_without_a_key_are_not_stored(string path)
+    {
+        using var client = _factory.CreateClient();
+
+        var response = await client.GetAsync(path, Token);
+
+        Assert.True(response.Headers.CacheControl?.NoStore, $"{(int)response.StatusCode} {path}");
+    }
+
     [Fact]
     public async Task Health_is_public_and_reports_an_unreachable_database()
     {

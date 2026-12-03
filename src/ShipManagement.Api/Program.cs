@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authorization;
 using ShipManagement.Api.Authentication;
+using ShipManagement.Api.Caching;
 using ShipManagement.Api.ErrorHandling;
 using ShipManagement.Api.Health;
 using ShipManagement.Api.OpenApi;
@@ -45,6 +46,8 @@ builder.Services.AddApiDocumentation();
 
 var app = builder.Build();
 
+// First, so it also covers error, 401 and Swagger responses.
+app.UseNoStoreByDefault();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 
