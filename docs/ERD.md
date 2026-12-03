@@ -68,22 +68,19 @@ erDiagram
         varchar(10) AccountNumber PK
         nvarchar(150) AccountDescription
         varchar(6) AccountType "Parent or Child"
-        varchar(10) ParentAccountNumber FK "nullable"
-        varchar(6) ParentAccountType FK "computed, always Parent"
+        varchar(10) ParentAccountNumber FK "nullable, parent account"
     }
     Budgets {
         bigint BudgetId PK
         varchar(10) ShipCode FK
-        varchar(10) AccountNumber FK
-        varchar(6) AccountType FK "computed, always Child"
+        varchar(10) AccountNumber FK "child account"
         date AccountPeriod "first day of the month"
         decimal(18_2) BudgetValue "zero or more"
     }
     AccountTransactions {
         bigint TransactionId PK
         varchar(10) ShipCode FK
-        varchar(10) AccountNumber FK
-        varchar(6) AccountType FK "computed, always Child"
+        varchar(10) AccountNumber FK "child account"
         date AccountPeriod "first day of the month"
         decimal(18_2) ActualValue "zero or more"
     }
@@ -91,7 +88,9 @@ erDiagram
 
 `decimal(18_2)` stands for `DECIMAL(18, 2)`; Mermaid does not allow a comma in a type name.
 
-The two computed type columns let ordinary foreign keys enforce two rules without triggers:
+Two account-type rules are checked by the `api` insert procedures, not by the tables:
 
-- `Budgets` and `AccountTransactions` can only reference an account whose type is `Child`.
-- `ParentAccountNumber` can only reference an account whose type is `Parent`.
+- `ParentAccountNumber` can only reference an account whose type is `Parent`, so a child never has children. Checked by `api.ChartOfAccount_Create`.
+- `Budgets` and `AccountTransactions` can only be posted to an account whose type is `Child`. Checked by `api.Budget_Create` and `api.AccountTransaction_Create`.
+
+The foreign keys only check that the referenced account exists. That is enough because the application can only write through the `api` procedures. Direct SQL against the tables, such as the sample data scripts, is not checked.

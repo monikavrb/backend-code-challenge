@@ -8,6 +8,8 @@ public class ConstraintTests(DatabaseFixture database)
     private const int ConstraintViolation = 547;
     private const int DuplicateKey = 2627;
     private const int InvalidInput = 50400;
+    private const int NotFound = 50404;
+    private const int Conflict = 50409;
 
     public static TheoryData<string, int> RejectedStatements => new()
     {
@@ -17,9 +19,15 @@ public class ConstraintTests(DatabaseFixture database)
         { "INSERT INTO dbo.Budgets (ShipCode, AccountNumber, AccountPeriod, BudgetValue) VALUES ('SHIP01', '7120000', '2025-01-01', NULL)", NullNotAllowed },
         { "INSERT INTO dbo.AccountTransactions (ShipCode, AccountNumber, AccountPeriod, ActualValue) VALUES ('SHIP01', '7120000', '2025-01-01', NULL)", NullNotAllowed },
 
-        // Posting to a parent or unknown account, an unknown ship, or a date inside the month
-        { "INSERT INTO dbo.Budgets (ShipCode, AccountNumber, AccountPeriod, BudgetValue) VALUES ('SHIP01', '7100000', '2025-01-01', 1)", ConstraintViolation },
-        { "INSERT INTO dbo.AccountTransactions (ShipCode, AccountNumber, AccountPeriod, ActualValue) VALUES ('SHIP01', '7000000', '2025-01-01', 1)", ConstraintViolation },
+        // Posting to a parent account is rejected by the api procedures, not the tables
+        { "EXEC api.Budget_Create 'SHIP01', '7100000', '2025-01-01', 1", InvalidInput },
+        { "EXEC api.AccountTransaction_Create 'SHIP01', '7000000', '2025-01-01', 1", InvalidInput },
+        { "EXEC api.Budget_Create 'SHIP01', '1234567', '2025-01-01', 1", NotFound },
+        { "EXEC api.AccountTransaction_Create 'NOPE', '7120000', '2025-01-01', 1", NotFound },
+        { "EXEC api.Budget_Create 'SHIP01', '7120000', '2025-01-15', 1", InvalidInput },
+        { "EXEC api.AccountTransaction_Create 'SHIP01', '7120000', '2025-01-01', -1", InvalidInput },
+
+        // An unknown account, an unknown ship, or a date inside the month
         { "INSERT INTO dbo.Budgets (ShipCode, AccountNumber, AccountPeriod, BudgetValue) VALUES ('SHIP01', '1234567', '2025-01-01', 1)", ConstraintViolation },
         { "INSERT INTO dbo.Budgets (ShipCode, AccountNumber, AccountPeriod, BudgetValue) VALUES ('NOPE', '7120000', '2025-01-01', 1)", ConstraintViolation },
         { "INSERT INTO dbo.Budgets (ShipCode, AccountNumber, AccountPeriod, BudgetValue) VALUES ('SHIP01', '7120000', '2025-01-15', 1)", ConstraintViolation },
@@ -27,12 +35,19 @@ public class ConstraintTests(DatabaseFixture database)
 
         // Chart of accounts
         { "INSERT INTO dbo.ChartOfAccounts (AccountNumber, AccountDescription, AccountType, ParentAccountNumber) VALUES ('8000001', N'x', 'Child', NULL)", ConstraintViolation },
-        { "INSERT INTO dbo.ChartOfAccounts (AccountNumber, AccountDescription, AccountType, ParentAccountNumber) VALUES ('8000002', N'x', 'Child', '7120000')", ConstraintViolation },
         { "INSERT INTO dbo.ChartOfAccounts (AccountNumber, AccountDescription, AccountType, ParentAccountNumber) VALUES ('8000003', N'x', 'Parent', '8000003')", ConstraintViolation },
         { "INSERT INTO dbo.ChartOfAccounts (AccountNumber, AccountDescription, AccountType, ParentAccountNumber) VALUES ('8000004', N'x', 'Other', '7000000')", ConstraintViolation },
         { "INSERT INTO dbo.ChartOfAccounts (AccountNumber, AccountDescription, AccountType, ParentAccountNumber) VALUES ('80A0005', N'x', 'Child', '7100000')", ConstraintViolation },
-        { "UPDATE dbo.ChartOfAccounts SET AccountType = 'Parent' WHERE AccountNumber = '7120000'", ConstraintViolation },
-        { "UPDATE dbo.ChartOfAccounts SET AccountType = 'Child' WHERE AccountNumber = '7100000'", ConstraintViolation },
+        { "INSERT INTO dbo.ChartOfAccounts (AccountNumber, AccountDescription, AccountType, ParentAccountNumber) VALUES ('8000006', N'x', 'Child', '9999999')", ConstraintViolation },
+
+        // Placing an account under a child is rejected by the api procedure, not the table
+        { "EXEC api.ChartOfAccount_Create '8000002', N'x', 'Child', '7120000'", InvalidInput },
+        { "EXEC api.ChartOfAccount_Create '8000007', N'x', 'Child', '9999999'", NotFound },
+        { "EXEC api.ChartOfAccount_Create '8000008', N'x', 'ParentX', '7000000'", InvalidInput },
+        { "EXEC api.ChartOfAccount_Create '8000009', N'x', 'Child', NULL", InvalidInput },
+        { "EXEC api.ChartOfAccount_Create '80A0010', N'x', 'Child', '7100000'", InvalidInput },
+        { "EXEC api.ChartOfAccount_Create '8000011', N'  ', 'Child', '7100000'", InvalidInput },
+        { "EXEC api.ChartOfAccount_Create '7120000', N'x', 'Child', '7100000'", Conflict },
 
         // Ships
         { "INSERT INTO dbo.Ships (ShipCode, ShipName, FiscalYearCode) VALUES ('SHIP01', N'x', '0112')", DuplicateKey },

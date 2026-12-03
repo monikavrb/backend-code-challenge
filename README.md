@@ -122,7 +122,7 @@ Parameters that must match a fixed list are declared wider than any valid value,
 | Amounts are `NOT NULL` and not negative | Missing data is the absence of a row, so there is one way to say "unknown" |
 | No unique key on ship, account and period | The brief's own sample repeats one; rows are summed |
 | Budgets and transactions are both entry lists | A period's value is the sum of its rows. The brief leaves this open, and summing also gives the right answer if the intent was one row per period |
-| Postings to child accounts only, by foreign key | No triggers needed; see the [ERD](docs/ERD.md) |
+| Postings to child accounts only, and accounts placed under parent accounts only, checked by the insert procedures | All writes go through the `api` procedures, so the tables need no extra type columns; see the [ERD](docs/ERD.md) |
 
 Functions hold the reusable rules: age, crew status, fiscal year start, account roll-up and the report itself.
 
@@ -144,7 +144,7 @@ The brief leaves some points open. These are the choices made.
 5. **Account 7100000.** The brief calls it a child of 7000000, but its example gives it children of its own. It is therefore a parent account. Account 7000000 is a root.
 6. **"Non-zero records only".** An account is shown when any period or year-to-date value is not zero. Filtering on the period alone would hide accounts and stop children adding up to their parent.
 7. **NULL and zero.** Values are NULL when nothing was recorded and 0 when zero was recorded. A variance treats one missing side as zero and is NULL only when both are missing.
-8. **Detail and summary.** Detail lists every account. Summary lists parent accounts.
+8. **Detail and summary.** Detail lists every account. Summary lists every account of type `Parent` at every level, not only the root accounts. In the sample chart of accounts that is the root 7000000 plus its parent accounts 7100000 to 7600000. A summary with only the root would hold one line, so the parent accounts under it are kept. The summary leaves out only child accounts, the accounts that budgets and transactions are posted to. The two reports have the same columns and values, so every summary row equals the same row in the detail report. The non-zero rule (6) applies to both.
 9. **Rank per ship.** "Typically one" per rank is not enforced, since a ship normally has several able seamen.
 10. **Where rank belongs.** The brief's text lists rank as a personal detail, but its sample tables put it on the service history. Both are stored. `CrewMembers.CurrentRankId` is the rank a person holds, with or without a contract. `CrewServiceHistory.RankId` is the rank served on a contract, and everything about a ship, including the crew list, uses it. A promotion changes only the current rank, so past contracts keep the rank that was served. The two may differ, for example when a planned contract is at a higher rank, so nothing forces them to match.
 11. **Inactive ships.** "Only active ships should be considered in operational queries and reports" is read as applying to crew lists, financial reports and new assignments, which return 409 for an inactive ship. Ship lists, including a user's assigned ships, are for managing data, so they show every status by default and each ship carries its `status`. `status=Active` gives the operational view.

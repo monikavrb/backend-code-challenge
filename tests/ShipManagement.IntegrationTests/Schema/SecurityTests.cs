@@ -28,6 +28,9 @@ public class SecurityTests(DatabaseFixture database) : IAsyncLifetime
     [InlineData("EXEC api.FinancialReport_GetSummary 'SHIP01', '2025-07-01';")]
     [InlineData("EXEC api.User_Create N'Role test', 5;")]
     [InlineData("EXEC api.Role_List;")]
+    [InlineData("EXEC api.Budget_Create 'SHIP01', '7120000', '2025-01-01', 100;")]
+    [InlineData("EXEC api.AccountTransaction_Create 'SHIP01', '7120000', '2025-01-01', 100;")]
+    [InlineData("EXEC api.ChartOfAccount_Create '7170000', N'Security test', 'Child', '7100000';")]
     public async Task Api_procedures_can_be_executed(string sql) => await RunAsAppAsync(sql);
 
     [Theory]

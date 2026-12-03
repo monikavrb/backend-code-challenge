@@ -2,7 +2,6 @@
 
   <PropertyGroup>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <!-- Public members do not all need XML documentation. -->
     <NoWarn>$(NoWarn);CS1591</NoWarn>
     <UserSecretsId>ship-management-api</UserSecretsId>
   </PropertyGroup>

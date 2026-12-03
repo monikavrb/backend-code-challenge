@@ -9,10 +9,11 @@ namespace ShipManagement.Api.Controllers;
 [Route("api/v1/users")]
 public sealed class UsersController(UserService users) : ApiControllerBase
 {
-    /// <summary>
-    /// Adds a user. Send the role as <c>roleId</c>, taken from an item returned by
+    /// <summary>Adds a user.</summary>
+    /// <remarks>
+    /// Send the role as <c>roleId</c>, taken from an item returned by
     /// <c>GET /api/v1/roles</c>. An id that matches no role returns 400.
-    /// </summary>
+    /// </remarks>
     [HttpPost]
     [ProducesResponseType<User>(StatusCodes.Status201Created, "application/json")]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
