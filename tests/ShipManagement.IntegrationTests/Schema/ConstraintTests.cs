@@ -75,6 +75,14 @@ public class ConstraintTests(DatabaseFixture database)
         { "EXEC api.User_Create N'x', 255", InvalidInput },
         { "EXEC api.User_Create N'x', 300", InvalidInput },
         { "EXEC api.User_Create N'x', NULL", InvalidInput },
+        { "EXEC api.User_Create N'Jane2', 1", InvalidInput },
+        { "EXEC api.User_Create N'O''Brien', 1", InvalidInput },
+        { "EXEC api.User_Create N'Jane_Doe', 1", InvalidInput },
+        { "EXEC api.User_Create N'Jane×Doe', 1", InvalidInput },
+        { "EXEC api.User_Create N'Jane÷Doe', 1", InvalidInput },
+        { "EXEC api.User_Create N'Ελένη', 1", InvalidInput },
+        { "EXEC api.User_Create N'   ', 1", InvalidInput },
+        { "EXEC api.User_Create N'', 1", InvalidInput },
         { "INSERT INTO dbo.UserShips (UserId, ShipCode) VALUES (1, 'NOPE')", ConstraintViolation },
     };
 
@@ -82,6 +90,21 @@ public class ConstraintTests(DatabaseFixture database)
     [MemberData(nameof(RejectedStatements))]
     public async Task Invalid_data_is_rejected_by_the_database(string statement, int expectedError) =>
         Assert.Equal(expectedError, await database.ErrorNumberAsync(statement));
+
+    [Theory]
+    [InlineData("José Ñúñez")]
+    [InlineData("Zoë Müller")]
+    [InlineData("Øystein Ærø")]
+    [InlineData("Łukasz Żółć")]
+    [InlineData("Ștefan Strauß")]
+    [InlineData("ÀÖØöøɏ")]
+    public async Task Accented_names_are_accepted_and_stored_unchanged(string name)
+    {
+        var created = await database.QueryAsync<(int UserId, string FullName)>(
+            "EXEC api.User_Create @name, 1;", new { name });
+
+        Assert.Equal(name, Assert.Single(created).FullName);
+    }
 
     [Fact]
     public async Task Several_rows_for_one_period_are_allowed()

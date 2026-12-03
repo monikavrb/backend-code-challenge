@@ -44,6 +44,20 @@ BEGIN
     IF @FullName IS NULL OR @FullName = N''
         THROW 50400, 'Name is required.', 1;
 
+    -- Same rule as PersonNameAttribute: Latin letters, accented ones included, and spaces.
+    -- Accented letters are U+00C0 to U+024F without U+00D7 (×) and U+00F7 (÷). The binary
+    -- collation compares code points, so each range means exactly those characters.
+    -- NCHAR keeps this file plain ASCII.
+    DECLARE @NotALetterOrSpace NVARCHAR(50) =
+        N'%[^A-Za-z'
+        + NCHAR(0x00C0) + N'-' + NCHAR(0x00D6)
+        + NCHAR(0x00D8) + N'-' + NCHAR(0x00F6)
+        + NCHAR(0x00F8) + N'-' + NCHAR(0x024F)
+        + N' ]%';
+
+    IF @FullName COLLATE Latin1_General_BIN2 LIKE @NotALetterOrSpace
+        THROW 50400, 'Name may contain only letters and spaces.', 1;
+
     IF NOT EXISTS (SELECT 1 FROM dbo.Roles WHERE RoleId = @RoleId)
         THROW 50400, 'Role does not exist.', 1;
 

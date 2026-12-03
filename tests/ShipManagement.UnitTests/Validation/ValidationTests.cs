@@ -110,6 +110,41 @@ public class ValidationTests
     public void Role_id_must_fit_the_column(int roleId) =>
         Assert.Empty(InvalidMembers(new CreateUserRequest { Name = "Jane", RoleId = roleId }));
 
+    [Theory]
+    [InlineData("Jane2")]
+    [InlineData("007")]
+    [InlineData("Jane-Doe")]
+    [InlineData("O'Brien")]
+    [InlineData("J. Smith")]
+    [InlineData("Jane@Doe")]
+    [InlineData("Jane\tDoe")]
+    [InlineData("Jane×Doe")]
+    [InlineData("Jane÷Doe")]
+    [InlineData("Ελένη")]
+    [InlineData("José2")]
+    public void User_name_rejects_digits_and_symbols(string name) =>
+        Assert.Equal(["Name"], InvalidMembers(new CreateUserRequest { Name = name, RoleId = 5 }));
+
+    [Theory]
+    [InlineData(" ")]
+    [InlineData("     ")]
+    [InlineData("")]
+    public void User_name_of_only_spaces_is_rejected(string name) =>
+        Assert.Equal(["Name"], InvalidMembers(new CreateUserRequest { Name = name, RoleId = 5 }));
+
+    [Theory]
+    [InlineData("Jane")]
+    [InlineData("Mary Jane Smith")]
+    [InlineData(" Jane ")]
+    [InlineData("José Ñúñez")]
+    [InlineData("Zoë Müller")]
+    [InlineData("Øystein Ærø")]
+    [InlineData("Łukasz Żółć")]
+    [InlineData("Ștefan Strauß")]
+    [InlineData("ÀÖØöøɏ")]
+    public void User_name_accepts_letters_and_spaces(string name) =>
+        Assert.Empty(InvalidMembers(new CreateUserRequest { Name = name, RoleId = 5 }));
+
     [Fact]
     public void User_name_is_limited_to_the_column_length()
     {

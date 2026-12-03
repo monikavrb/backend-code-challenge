@@ -172,6 +172,47 @@ public sealed class ApiEndToEndTests : IDisposable
         Assert.Equal("Role does not exist.", problem.GetProperty("detail").GetString());
     }
 
+    // The payloads below try to drop a canary table that nothing references, so DROP TABLE would
+    // succeed if the text were ever run as SQL. The tests connect as an administrator, so
+    // permissions do not stop it: only validation and parameters do.
+
+    [Theory]
+    [InlineData("Jane'); DROP TABLE dbo.ApiInjectionCanary; --")]
+    [InlineData("Jane; DROP TABLE dbo.ApiInjectionCanary")]
+    [InlineData("' OR 1=1; DROP TABLE dbo.ApiInjectionCanary; --")]
+    public async Task Sql_in_a_user_name_is_rejected_and_never_run(string name) =>
+        await WithCanaryTableAsync(async () =>
+        {
+            var response = await _client.PostAsJsonAsync("/api/v1/users", new { name, roleId = 1 }, Token);
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        });
+
+    [Fact]
+    public async Task Sql_made_only_of_letters_is_stored_as_a_user_name_and_never_run() =>
+        await WithCanaryTableAsync(async () =>
+        {
+            const string name = "DROP TABLE ApiInjectionCanary";
+
+            var created = await _client.PostAsJsonAsync("/api/v1/users", new { name, roleId = 1 }, Token);
+            var user = await _client.GetFromJsonAsync<JsonElement>(created.Headers.Location, Token);
+
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+            Assert.Equal(name, user.GetProperty("fullName").GetString());
+        });
+
+    [Theory]
+    [InlineData("""{"name":"Jane","roleId":"1; DROP TABLE dbo.ApiInjectionCanary"}""")]
+    [InlineData("""{"name":"Jane","roleId":"1); DROP TABLE dbo.ApiInjectionCanary; --"}""")]
+    public async Task Sql_in_a_role_id_is_rejected_and_never_run(string body) =>
+        await WithCanaryTableAsync(async () =>
+        {
+            using var content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
+            var response = await _client.PostAsync("/api/v1/users", content, Token);
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        });
+
     [Fact]
     public async Task Roles_have_the_same_ids_in_every_environment()
     {
@@ -201,6 +242,20 @@ public sealed class ApiEndToEndTests : IDisposable
     [Fact]
     public async Task Health_is_ok_when_the_database_is_reachable() =>
         Assert.Equal(HttpStatusCode.OK, (await _client.GetAsync("/health", Token)).StatusCode);
+
+    private async Task WithCanaryTableAsync(Func<Task> attack)
+    {
+        await _database.ExecuteAsync("CREATE TABLE dbo.ApiInjectionCanary (Id INT NOT NULL);");
+        try
+        {
+            await attack();
+            Assert.NotNull(await _database.ScalarAsync<int?>("SELECT OBJECT_ID('dbo.ApiInjectionCanary');"));
+        }
+        finally
+        {
+            await _database.ExecuteAsync("DROP TABLE IF EXISTS dbo.ApiInjectionCanary;");
+        }
+    }
 
     private async Task<List<string?>> ShipCodesAsync(string path)
     {

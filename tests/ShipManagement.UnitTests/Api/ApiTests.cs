@@ -114,6 +114,8 @@ public sealed class ApiTests : IDisposable
     [InlineData("""{"name":"Jane","roleId":-1}""", "RoleId")]
     [InlineData("""{"name":"Jane","roleId":256}""", "RoleId")]
     [InlineData("""{"name":"  ","roleId":5}""", "Name")]
+    [InlineData("""{"name":"Jane2","roleId":5}""", "Name")]
+    [InlineData("""{"name":"Jane-Doe","roleId":5}""", "Name")]
     public async Task Invalid_user_returns_400_naming_the_field(string body, string field)
     {
         var response = await _client.PostAsync("/api/v1/users", Json(body), Token);
