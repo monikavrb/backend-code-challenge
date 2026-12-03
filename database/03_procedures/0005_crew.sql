@@ -12,11 +12,11 @@ GO
 --                '05 Apr 2025' or '2025-04-05', in whole or in part. Age matches exactly.
 -- @AsOfDate      Defaults to the current UTC date; supplied by tests.
 --
--- Whitelisted parameters are wider than their valid values so that oversized input is
--- rejected, not silently truncated into a valid value.
+-- Whitelisted parameters and @ShipCode are wider than their valid values so that oversized
+-- input is rejected, not silently truncated into a valid value; see dbo.usp_ValidateShipCode.
 -- All SQL is static. The sort column only selects a CASE branch and never becomes SQL text.
 CREATE OR ALTER PROCEDURE api.Crew_ListByShip
-    @ShipCode      VARCHAR(10),
+    @ShipCode      VARCHAR(11),
     @PageNumber    INT = 1,
     @PageSize      INT = 20,
     @SortBy        VARCHAR(50) = NULL,
@@ -42,6 +42,7 @@ BEGIN
     )
         THROW 50400, 'Sort column is not supported.', 1;
 
+    EXEC dbo.usp_ValidateShipCode @ShipCode;
     EXEC dbo.usp_EnsureShipIsActive @ShipCode;
 
     SET @AsOfDate = COALESCE(@AsOfDate, CONVERT(DATE, SYSUTCDATETIME()));

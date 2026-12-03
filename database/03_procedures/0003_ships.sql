@@ -2,11 +2,14 @@ SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 GO
 
+-- @ShipCode is one character wider than the column; see dbo.usp_ValidateShipCode.
 CREATE OR ALTER PROCEDURE api.Ship_GetByCode
-    @ShipCode VARCHAR(10)
+    @ShipCode VARCHAR(11)
 AS
 BEGIN
     SET NOCOUNT ON;
+
+    EXEC dbo.usp_ValidateShipCode @ShipCode;
 
     IF NOT EXISTS (SELECT 1 FROM dbo.Ships WHERE ShipCode = @ShipCode)
         THROW 50404, 'Ship was not found.', 1;
@@ -17,9 +20,14 @@ BEGIN
 END;
 GO
 
+-- @ShipCode and @ShipName are one character wider than their columns, so a value that is
+-- too long is rejected instead of being silently cut short; see dbo.usp_ValidateShipCode.
+-- Neither is trimmed before it is checked: trimming could turn a value that was cut short,
+-- such as '  SHIP0912345' arriving as '  SHIP09123', into a valid one. LEN ignores
+-- trailing spaces, which are trimmed anyway, but counts leading ones.
 CREATE OR ALTER PROCEDURE api.Ship_Create
-    @ShipCode       VARCHAR(10),
-    @ShipName       NVARCHAR(100),
+    @ShipCode       VARCHAR(11),
+    @ShipName       NVARCHAR(101),
     @FiscalYearCode CHAR(4),
     @Status         VARCHAR(50) = 'Active'
 AS
@@ -27,7 +35,12 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    SET @ShipCode = UPPER(TRIM(@ShipCode));
+    EXEC dbo.usp_ValidateShipCode @ShipCode;
+
+    IF LEN(@ShipName) > 100
+        THROW 50400, 'Ship name must be 100 characters or fewer.', 1;
+
+    SET @ShipCode = UPPER(@ShipCode);
     SET @ShipName = TRIM(@ShipName);
     SET @Status = COALESCE(@Status, 'Active');
 

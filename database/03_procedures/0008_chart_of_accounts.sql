@@ -9,21 +9,35 @@ GO
 -- The table does not enforce this; this procedure does. That is safe because the
 -- application can only insert through the [api] procedures (see 04_security).
 --
--- @AccountType is declared wider than the column so a value such as 'ParentX' is
--- rejected instead of being silently truncated to 'Parent'.
+-- Every text parameter is declared wider than its column, so a value that is too long is
+-- rejected instead of being silently cut short: 'ParentX' would become 'Parent', and
+-- '7100000   x' would become '7100000   ', which = matches with account 7100000.
+-- Account numbers are checked as sent, not trimmed first, because trimming could turn a
+-- value that was cut short into a valid one; see dbo.usp_ValidateAccountNumber.
+-- The description is measured before it is trimmed for the same reason. LEN ignores
+-- trailing spaces, which are trimmed anyway, but counts leading ones.
 CREATE OR ALTER PROCEDURE api.ChartOfAccount_Create
-    @AccountNumber       VARCHAR(10),
-    @AccountDescription  NVARCHAR(150),
+    @AccountNumber       VARCHAR(11),
+    @AccountDescription  NVARCHAR(151),
     @AccountType         VARCHAR(50),
-    @ParentAccountNumber VARCHAR(10) = NULL
+    @ParentAccountNumber VARCHAR(11) = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    SET @AccountNumber = TRIM(@AccountNumber);
+    EXEC dbo.usp_ValidateAccountNumber @AccountNumber;
+
+    -- An empty parent means no parent, as NULL does.
+    SET @ParentAccountNumber = NULLIF(@ParentAccountNumber, '');
+
+    IF @ParentAccountNumber IS NOT NULL
+        EXEC dbo.usp_ValidateAccountNumber @ParentAccountNumber;
+
+    IF LEN(@AccountDescription) > 150
+        THROW 50400, 'Account description must be 150 characters or fewer.', 1;
+
     SET @AccountDescription = TRIM(@AccountDescription);
-    SET @ParentAccountNumber = NULLIF(TRIM(@ParentAccountNumber), '');
 
     IF @AccountType IS NULL OR @AccountType NOT IN ('Parent', 'Child')
         THROW 50400, 'Account type must be Parent or Child.', 1;

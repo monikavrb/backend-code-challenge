@@ -213,6 +213,49 @@ public sealed class ApiEndToEndTests : IDisposable
             Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         });
 
+    [Theory]
+    [InlineData("PUT", "; DROP TABLE dbo.ApiInjectionCanary")]
+    [InlineData("PUT", "'); DROP TABLE dbo.ApiInjectionCanary; --")]
+    [InlineData("PUT", "' OR 1=1; --")]
+    [InlineData("DELETE", "; DROP TABLE dbo.ApiInjectionCanary")]
+    [InlineData("DELETE", "'); DROP TABLE dbo.ApiInjectionCanary; --")]
+    [InlineData("DELETE", "' OR 1=1; --")]
+    public async Task Sql_in_a_ship_code_in_the_route_is_rejected_and_never_run(string method, string payload)
+    {
+        var (user, ship) = await AddAssignmentAsync();
+
+        await WithCanaryTableAsync(async () =>
+        {
+            var path = $"/api/v1/users/{user}/ships/{Uri.EscapeDataString(ship + payload)}";
+            var response = await _client.SendAsync(new HttpRequestMessage(new HttpMethod(method), path), Token);
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        });
+
+        Assert.Equal([ship], await ShipCodesAsync($"/api/v1/users/{user}/ships"));
+    }
+
+    // A user id that is not a whole number does not match the {userId:int} route, so no code runs.
+    [Theory]
+    [InlineData("PUT", "; DROP TABLE dbo.ApiInjectionCanary")]
+    [InlineData("PUT", " OR 1=1")]
+    [InlineData("DELETE", "; DROP TABLE dbo.ApiInjectionCanary")]
+    [InlineData("DELETE", " OR 1=1")]
+    public async Task Sql_in_a_user_id_in_the_route_is_not_found_and_never_run(string method, string payload)
+    {
+        var (user, ship) = await AddAssignmentAsync();
+
+        await WithCanaryTableAsync(async () =>
+        {
+            var path = $"/api/v1/users/{Uri.EscapeDataString(user + payload)}/ships/{ship}";
+            var response = await _client.SendAsync(new HttpRequestMessage(new HttpMethod(method), path), Token);
+
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        });
+
+        Assert.Equal([ship], await ShipCodesAsync($"/api/v1/users/{user}/ships"));
+    }
+
     [Fact]
     public async Task Roles_have_the_same_ids_in_every_environment()
     {
@@ -242,6 +285,15 @@ public sealed class ApiEndToEndTests : IDisposable
     [Fact]
     public async Task Health_is_ok_when_the_database_is_reachable() =>
         Assert.Equal(HttpStatusCode.OK, (await _client.GetAsync("/health", Token)).StatusCode);
+
+    private async Task<(int User, string Ship)> AddAssignmentAsync()
+    {
+        var user = await _database.AddUserAsync();
+        var ship = await _database.AddShipAsync();
+        await _database.ExecuteAsync(
+            "INSERT INTO dbo.UserShips (UserId, ShipCode) VALUES (@user, @ship);", new { user, ship });
+        return (user, ship);
+    }
 
     private async Task WithCanaryTableAsync(Func<Task> attack)
     {

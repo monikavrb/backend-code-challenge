@@ -24,15 +24,20 @@ BEGIN
 END;
 GO
 
+-- @ShipCode and @AccountNumber are one character wider than their columns; see
+-- dbo.usp_ValidateShipCode and dbo.usp_ValidateAccountNumber.
 CREATE OR ALTER PROCEDURE api.Budget_Create
-    @ShipCode      VARCHAR(10),
-    @AccountNumber VARCHAR(10),
+    @ShipCode      VARCHAR(11),
+    @AccountNumber VARCHAR(11),
     @AccountPeriod DATE,
     @BudgetValue   DECIMAL(18, 2)
 AS
 BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
+
+    EXEC dbo.usp_ValidateShipCode @ShipCode;
+    EXEC dbo.usp_ValidateAccountNumber @AccountNumber;
 
     IF NOT EXISTS (SELECT 1 FROM dbo.Ships WHERE ShipCode = @ShipCode)
         THROW 50404, 'Ship was not found.', 1;
@@ -54,15 +59,20 @@ BEGIN
 END;
 GO
 
+-- @ShipCode and @AccountNumber are one character wider than their columns; see
+-- dbo.usp_ValidateShipCode and dbo.usp_ValidateAccountNumber.
 CREATE OR ALTER PROCEDURE api.AccountTransaction_Create
-    @ShipCode      VARCHAR(10),
-    @AccountNumber VARCHAR(10),
+    @ShipCode      VARCHAR(11),
+    @AccountNumber VARCHAR(11),
     @AccountPeriod DATE,
     @ActualValue   DECIMAL(18, 2)
 AS
 BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
+
+    EXEC dbo.usp_ValidateShipCode @ShipCode;
+    EXEC dbo.usp_ValidateAccountNumber @AccountNumber;
 
     IF NOT EXISTS (SELECT 1 FROM dbo.Ships WHERE ShipCode = @ShipCode)
         THROW 50404, 'Ship was not found.', 1;

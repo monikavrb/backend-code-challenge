@@ -3,9 +3,10 @@ SET QUOTED_IDENTIFIER ON;
 GO
 
 -- Idempotent: assigning the same ship again succeeds with @Created = 0.
+-- @ShipCode is one character wider than the column; see dbo.usp_ValidateShipCode.
 CREATE OR ALTER PROCEDURE api.UserShip_Assign
     @UserId   INT,
-    @ShipCode VARCHAR(10),
+    @ShipCode VARCHAR(11),
     @Created  BIT OUTPUT
 AS
 BEGIN
@@ -13,6 +14,8 @@ BEGIN
     SET XACT_ABORT ON;
 
     SET @Created = 0;
+
+    EXEC dbo.usp_ValidateShipCode @ShipCode;
 
     IF NOT EXISTS (SELECT 1 FROM dbo.Users WHERE UserId = @UserId)
         THROW 50404, 'User was not found.', 1;
@@ -36,13 +39,16 @@ BEGIN
 END;
 GO
 
+-- @ShipCode is one character wider than the column; see dbo.usp_ValidateShipCode.
 CREATE OR ALTER PROCEDURE api.UserShip_Unassign
     @UserId   INT,
-    @ShipCode VARCHAR(10)
+    @ShipCode VARCHAR(11)
 AS
 BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
+
+    EXEC dbo.usp_ValidateShipCode @ShipCode;
 
     DELETE FROM dbo.UserShips
     WHERE UserId = @UserId

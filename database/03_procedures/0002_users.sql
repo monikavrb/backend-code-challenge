@@ -29,15 +29,24 @@ BEGIN
 END;
 GO
 
--- @RoleId is wider than the column so an out-of-range value is reported as an
--- unknown role instead of an arithmetic overflow.
+-- Both parameters are wider than their columns. @RoleId is INT so an out-of-range value
+-- is reported as an unknown role instead of an arithmetic overflow. @FullName has one
+-- character to spare: SQL Server silently cuts a value that is too long for a parameter,
+-- so with NVARCHAR(100) a longer name would be stored cut short. Any name that is too
+-- long now arrives with 101 characters and is rejected.
+-- The length is checked before trimming: a space followed by 150 letters arrives as a
+-- space and 100 letters, which would pass once trimmed. LEN ignores trailing spaces,
+-- which are trimmed anyway, but counts leading ones, as the API does.
 CREATE OR ALTER PROCEDURE api.User_Create
-    @FullName NVARCHAR(100),
+    @FullName NVARCHAR(101),
     @RoleId   INT
 AS
 BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
+
+    IF LEN(@FullName) > 100
+        THROW 50400, 'Name must be 100 characters or fewer.', 1;
 
     SET @FullName = TRIM(@FullName);
 

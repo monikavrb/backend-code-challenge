@@ -60,6 +60,74 @@ public class SqlInjectionTests(DatabaseFixture database) : IAsyncLifetime
         await AssertCanaryExistsAsync();
     }
 
+    // Assigning and removing ships. Each payload starts with a real ship code that is assigned
+    // to the user, so a payload that was cut short or run as SQL would show up as a changed
+    // assignment as well as a dropped table.
+
+    [Theory]
+    [InlineData("api.UserShip_Assign", "; DROP TABLE dbo.ProcedureInjectionCanary")]
+    [InlineData("api.UserShip_Assign", "'); DROP TABLE dbo.ProcedureInjectionCanary; --")]
+    [InlineData("api.UserShip_Assign", "' OR 1=1; --")]
+    [InlineData("api.UserShip_Unassign", "; DROP TABLE dbo.ProcedureInjectionCanary")]
+    [InlineData("api.UserShip_Unassign", "'); DROP TABLE dbo.ProcedureInjectionCanary; --")]
+    [InlineData("api.UserShip_Unassign", "' OR 1=1; --")]
+    [InlineData("api.UserShip_Unassign", "   ; DROP TABLE dbo.ProcedureInjectionCanary")]
+    public async Task Sql_in_a_ship_code_is_rejected_and_never_run(string procedure, string payload)
+    {
+        var (user, ship) = await AddAssignmentAsync();
+
+        var exception = await Assert.ThrowsAsync<SqlException>(() => CallUserShipAsync(procedure, user, ship + payload));
+
+        Assert.Equal(InvalidInput, exception.Number);
+        await AssertCanaryExistsAsync();
+        await AssertOnlyAssignmentIsAsync(user, ship);
+    }
+
+    [Theory]
+    [InlineData("api.UserShip_Assign")]
+    [InlineData("api.UserShip_Unassign")]
+    public async Task Sql_in_a_user_id_is_rejected_and_never_run(string procedure)
+    {
+        var (user, ship) = await AddAssignmentAsync();
+
+        var exception = await Assert.ThrowsAsync<SqlException>(
+            () => CallUserShipAsync(procedure, $"{user}; DROP TABLE dbo.ProcedureInjectionCanary", ship));
+
+        Assert.Equal(ConversionFailed, exception.Number);
+        await AssertCanaryExistsAsync();
+        await AssertOnlyAssignmentIsAsync(user, ship);
+    }
+
+    private async Task<(int User, string Ship)> AddAssignmentAsync()
+    {
+        var user = await database.AddUserAsync();
+        var ship = await database.AddShipAsync();
+        await database.ExecuteAsync(
+            "INSERT INTO dbo.UserShips (UserId, ShipCode) VALUES (@user, @ship);", new { user, ship });
+        return (user, ship);
+    }
+
+    private async Task CallUserShipAsync(string procedure, object userId, string shipCode)
+    {
+        var parameters = new DynamicParameters(new { UserId = userId, ShipCode = shipCode });
+        if (procedure == "api.UserShip_Assign")
+        {
+            parameters.Add("Created", dbType: DbType.Boolean, direction: ParameterDirection.Output);
+        }
+
+        await using var connection = await database.OpenAsync();
+        await connection.ExecuteAsync(new CommandDefinition(
+            procedure,
+            parameters,
+            commandType: CommandType.StoredProcedure,
+            cancellationToken: TestContext.Current.CancellationToken));
+    }
+
+    private async Task AssertOnlyAssignmentIsAsync(int user, string ship) =>
+        Assert.Equal(
+            [ship],
+            await database.QueryAsync<string>("SELECT ShipCode FROM dbo.UserShips WHERE UserId = @user;", new { user }));
+
     private async Task<(int UserId, string FullName)> CreateUserAsync(string fullName, object roleId)
     {
         await using var connection = await database.OpenAsync();

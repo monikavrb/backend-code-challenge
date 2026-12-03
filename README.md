@@ -107,6 +107,7 @@ tests/
 There is no dynamic SQL in the application procedures. The crew list sorts through `CASE` expressions over a fixed list of columns.
 Search text is always a parameter and its `LIKE` wildcards are escaped.
 Parameters that must match a fixed list are declared wider than any valid value, because SQL Server silently truncates input and could otherwise turn a bad value into a valid one.
+Ship codes, account numbers, user and ship names and account descriptions have one character to spare in every `api` procedure for the same reason, so a value that is too long is rejected instead of cut short. They are measured before they are trimmed, so a value cut short cannot pass once trimmed.
 
 ### Database decisions
 
@@ -150,6 +151,7 @@ The brief leaves some points open. These are the choices made.
 11. **Inactive ships.** "Only active ships should be considered in operational queries and reports" is read as applying to crew lists, financial reports and new assignments, which return 409 for an inactive ship. Ship lists, including a user's assigned ships, are for managing data, so they show every status by default and each ship carries its `status`. `status=Active` gives the operational view.
 12. **Search.** One term is compared with every column except Status. Dates match partly (`05 Apr`, `2025-04`). Age matches exactly.
 13. **Dates.** "Today" is the UTC date. `Crew_ListByShip` accepts `@AsOfDate` for tests; the API does not expose it.
+14. **Ship codes and crew member ids.** The brief gives no format. Its samples (`SHIP01`, `CREW001`) are short codes of letters and digits, so both are limited to 1 to 10 letters or digits. This also keeps ship codes safe in URLs such as `/api/v1/ships/SHIP01`.
 
 ## Sample data
 

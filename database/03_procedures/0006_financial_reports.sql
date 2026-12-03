@@ -53,25 +53,29 @@ END;
 GO
 
 -- Every parent and child account.
+-- @ShipCode is one character wider than the column; see dbo.usp_ValidateShipCode.
 CREATE OR ALTER PROCEDURE api.FinancialReport_GetDetail
-    @ShipCode      VARCHAR(10),
+    @ShipCode      VARCHAR(11),
     @AccountPeriod DATE
 AS
 BEGIN
     SET NOCOUNT ON;
 
+    EXEC dbo.usp_ValidateShipCode @ShipCode;
     EXEC dbo.usp_FinancialReport @ShipCode, @AccountPeriod, @ParentAccountsOnly = 0;
 END;
 GO
 
 -- Parent accounts only.
+-- @ShipCode is one character wider than the column; see dbo.usp_ValidateShipCode.
 CREATE OR ALTER PROCEDURE api.FinancialReport_GetSummary
-    @ShipCode      VARCHAR(10),
+    @ShipCode      VARCHAR(11),
     @AccountPeriod DATE
 AS
 BEGIN
     SET NOCOUNT ON;
 
+    EXEC dbo.usp_ValidateShipCode @ShipCode;
     EXEC dbo.usp_FinancialReport @ShipCode, @AccountPeriod, @ParentAccountsOnly = 1;
 END;
 GO

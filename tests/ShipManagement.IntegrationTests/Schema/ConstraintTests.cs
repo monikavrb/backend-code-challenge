@@ -84,6 +84,50 @@ public class ConstraintTests(DatabaseFixture database)
         { "EXEC api.User_Create N'   ', 1", InvalidInput },
         { "EXEC api.User_Create N'', 1", InvalidInput },
         { "INSERT INTO dbo.UserShips (UserId, ShipCode) VALUES (1, 'NOPE')", ConstraintViolation },
+
+        // Values too long for the column are rejected, not silently cut short
+        { "DECLARE @name NVARCHAR(200) = REPLICATE(N'a', 101); EXEC api.User_Create @name, 1", InvalidInput },
+        { "DECLARE @created BIT; EXEC api.UserShip_Assign 1, 'ABCDEFGHIJX', @created OUTPUT", InvalidInput },
+        { "DECLARE @created BIT; EXEC api.UserShip_Assign 1, 'SHIP01    x', @created OUTPUT", InvalidInput },
+        { "EXEC api.UserShip_Unassign 1, 'ABCDEFGHIJX'", InvalidInput },
+        { "EXEC api.UserShip_Unassign 1, 'SHIP01    x'", InvalidInput },
+
+        // Ship codes must be 1 to 10 letters or digits
+        { "DECLARE @created BIT; EXEC api.UserShip_Assign 1, 'SHIP01 ', @created OUTPUT", InvalidInput },
+        { "DECLARE @created BIT; EXEC api.UserShip_Assign 1, '', @created OUTPUT", InvalidInput },
+        { "DECLARE @created BIT; EXEC api.UserShip_Assign 1, NULL, @created OUTPUT", InvalidInput },
+        { "EXEC api.UserShip_Unassign 1, 'SHIP-01'", InvalidInput },
+        { "EXEC api.UserShip_Unassign 1, NULL", InvalidInput },
+        { "EXEC api.Ship_Create ' SHIP77', N'x', '0112'", InvalidInput },
+
+        // Every api procedure with a ship code: 'SHIP01    x' used to be cut to 'SHIP01    ',
+        // which matches SHIP01 because = ignores trailing spaces
+        { "EXEC api.Ship_GetByCode 'SHIP01    x'", InvalidInput },
+        { "EXEC api.Ship_GetByCode 'ABCDEFGHIJX'", InvalidInput },
+        { "EXEC api.Ship_Create 'SHIP01    x', N'x', '0112'", InvalidInput },
+        { "EXEC api.Ship_Create '  SHIP0912345', N'x', '0112'", InvalidInput },
+        { "DECLARE @total INT; EXEC api.Crew_ListByShip @ShipCode = 'SHIP01    x', @TotalCount = @total OUTPUT", InvalidInput },
+        { "EXEC api.FinancialReport_GetDetail 'SHIP01    x', '2025-07-01'", InvalidInput },
+        { "EXEC api.FinancialReport_GetSummary 'SHIP01    x', '2025-07-01'", InvalidInput },
+        { "EXEC api.Budget_Create 'SHIP01    x', '7120000', '2025-01-01', 1", InvalidInput },
+        { "EXEC api.AccountTransaction_Create 'SHIP01    x', '7120000', '2025-01-01', 1", InvalidInput },
+
+        // Account numbers: '7120000   x' used to be cut to '7120000   ', which matches 7120000
+        { "EXEC api.Budget_Create 'SHIP01', '7120000   x', '2025-01-01', 1", InvalidInput },
+        { "EXEC api.Budget_Create 'SHIP01', '12345678901', '2025-01-01', 1", InvalidInput },
+        { "EXEC api.AccountTransaction_Create 'SHIP01', '7120000   x', '2025-01-01', 1", InvalidInput },
+        { "EXEC api.AccountTransaction_Create 'SHIP01', NULL, '2025-01-01', 1", InvalidInput },
+        { "EXEC api.ChartOfAccount_Create '8000012   x', N'x', 'Child', '7100000'", InvalidInput },
+        { "EXEC api.ChartOfAccount_Create '8000013', N'x', 'Child', '7100000   x'", InvalidInput },
+        { "EXEC api.ChartOfAccount_Create ' 8000014', N'x', 'Child', '7100000'", InvalidInput },
+
+        // Names and descriptions too long for the column, including ones that would fit once
+        // trimmed because the parameter cut them short
+        { "DECLARE @name NVARCHAR(200) = N' ' + REPLICATE(N'a', 150); EXEC api.User_Create @name, 1", InvalidInput },
+        { "DECLARE @name NVARCHAR(200) = REPLICATE(N'a', 101); EXEC api.Ship_Create 'LONGNAME1', @name, '0112'", InvalidInput },
+        { "DECLARE @name NVARCHAR(200) = N' ' + REPLICATE(N'a', 150); EXEC api.Ship_Create 'LONGNAME2', @name, '0112'", InvalidInput },
+        { "DECLARE @text NVARCHAR(300) = REPLICATE(N'a', 151); EXEC api.ChartOfAccount_Create '8000015', @text, 'Child', '7100000'", InvalidInput },
+        { "DECLARE @text NVARCHAR(300) = N' ' + REPLICATE(N'a', 200); EXEC api.ChartOfAccount_Create '8000016', @text, 'Child', '7100000'", InvalidInput },
     };
 
     [Theory]
@@ -104,6 +148,57 @@ public class ConstraintTests(DatabaseFixture database)
             "EXEC api.User_Create @name, 1;", new { name });
 
         Assert.Equal(name, Assert.Single(created).FullName);
+    }
+
+    [Fact]
+    public async Task A_name_of_exactly_100_characters_is_accepted()
+    {
+        var name = new string('a', 100);
+
+        var created = await database.QueryAsync<(int UserId, string FullName)>(
+            "EXEC api.User_Create @name, 1;", new { name });
+
+        Assert.Equal(name, Assert.Single(created).FullName);
+    }
+
+    [Fact]
+    public async Task A_ship_name_of_exactly_100_characters_is_accepted()
+    {
+        var name = new string('a', 100);
+
+        var created = await database.QueryAsync<(string ShipCode, string ShipName)>(
+            "EXEC api.Ship_Create @code, @name, '0112';", new { code = DatabaseFixture.UniqueCode("N"), name });
+
+        Assert.Equal(name, Assert.Single(created).ShipName);
+    }
+
+    [Fact]
+    public async Task An_account_description_of_exactly_150_characters_is_accepted()
+    {
+        var description = new string('a', 150);
+
+        var created = await database.QueryAsync<(string AccountNumber, string AccountDescription)>(
+            "EXEC api.ChartOfAccount_Create '8000017', @description, 'Child', '7100000';", new { description });
+
+        Assert.Equal(description, Assert.Single(created).AccountDescription);
+    }
+
+    // With a VARCHAR(10) parameter, 'T000001   x' was cut to 'T000001   ', which matches
+    // T000001 because = ignores trailing spaces, so the wrong assignment was removed.
+    [Fact]
+    public async Task A_too_long_ship_code_does_not_unassign_a_similar_ship()
+    {
+        var user = await database.AddUserAsync();
+        var ship = await database.AddShipAsync();
+        await database.ExecuteAsync(
+            "INSERT INTO dbo.UserShips (UserId, ShipCode) VALUES (@user, @ship);", new { user, ship });
+
+        var error = await database.ErrorNumberAsync(
+            "EXEC api.UserShip_Unassign @user, @code;", new { user, code = ship.PadRight(10) + "x" });
+
+        Assert.Equal(InvalidInput, error);
+        Assert.Equal(
+            1, await database.ScalarAsync<int>("SELECT COUNT(*) FROM dbo.UserShips WHERE UserId = @user;", new { user }));
     }
 
     [Fact]
