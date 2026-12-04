@@ -71,11 +71,12 @@ erDiagram
         varchar(10) ParentAccountNumber FK "nullable, parent account"
     }
     Budgets {
-        bigint BudgetId PK
-        varchar(10) ShipCode FK
-        varchar(10) AccountNumber FK "child account"
-        date AccountPeriod "first day of the month"
+        varchar(10) ShipCode PK, FK
+        date AccountPeriod PK "first day of the month"
+        varchar(10) AccountNumber PK, FK "child account"
         decimal(18_2) BudgetValue "zero or more"
+        datetime2 ValidFrom "hidden, system time"
+        datetime2 ValidTo "hidden, system time"
     }
     AccountTransactions {
         bigint TransactionId PK
@@ -91,6 +92,8 @@ erDiagram
 Two account-type rules are checked by the `api` insert procedures, not by the tables:
 
 - `ParentAccountNumber` can only reference an account whose type is `Parent`, so a child never has children. Checked by `api.ChartOfAccount_Create`.
-- `Budgets` and `AccountTransactions` can only be posted to an account whose type is `Child`. Checked by `api.Budget_Create` and `api.AccountTransaction_Create`.
+- `Budgets` and `AccountTransactions` can only be posted to an account whose type is `Child`. Checked by `api.Budget_Set` and `api.AccountTransaction_Create`.
 
 The foreign keys only check that the referenced account exists. That is enough because the application can only write through the `api` procedures. Direct SQL against the tables, such as the sample data scripts, is not checked.
+
+A ship has one budget per account and month, so the primary key is the ship, period and account. `api.Budget_Set` creates the budget or replaces its value. `Budgets` is a system-versioned temporal table: SQL Server copies every replaced or deleted row to `dbo.BudgetsHistory`, with the same columns, and `ValidFrom`/`ValidTo` record when each value applied. The history table is not drawn above. `AccountTransactions` stays an entry list, because a month can have several transactions.

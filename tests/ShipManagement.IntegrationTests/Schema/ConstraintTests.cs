@@ -13,18 +13,25 @@ public class ConstraintTests(DatabaseFixture database)
 
     public static TheoryData<string, int> RejectedStatements => new()
     {
-        // Amounts
-        { "INSERT INTO dbo.Budgets (ShipCode, AccountNumber, AccountPeriod, BudgetValue) VALUES ('SHIP01', '7120000', '2025-01-01', -0.01)", ConstraintViolation },
+        // Amounts. Budgets use a month without one, so the key cannot clash first.
+        { "INSERT INTO dbo.Budgets (ShipCode, AccountNumber, AccountPeriod, BudgetValue) VALUES ('SHIP01', '7120000', '2030-01-01', -0.01)", ConstraintViolation },
         { "INSERT INTO dbo.AccountTransactions (ShipCode, AccountNumber, AccountPeriod, ActualValue) VALUES ('SHIP01', '7120000', '2025-01-01', -0.01)", ConstraintViolation },
-        { "INSERT INTO dbo.Budgets (ShipCode, AccountNumber, AccountPeriod, BudgetValue) VALUES ('SHIP01', '7120000', '2025-01-01', NULL)", NullNotAllowed },
+        { "INSERT INTO dbo.Budgets (ShipCode, AccountNumber, AccountPeriod, BudgetValue) VALUES ('SHIP01', '7120000', '2030-01-01', NULL)", NullNotAllowed },
         { "INSERT INTO dbo.AccountTransactions (ShipCode, AccountNumber, AccountPeriod, ActualValue) VALUES ('SHIP01', '7120000', '2025-01-01', NULL)", NullNotAllowed },
 
+        // One budget per ship, account and month
+        { "INSERT INTO dbo.Budgets (ShipCode, AccountNumber, AccountPeriod, BudgetValue) VALUES ('SHIP01', '7120000', '2025-01-01', 1)", DuplicateKey },
+
         // Posting to a parent account is rejected by the api procedures, not the tables
-        { "EXEC api.Budget_Create 'SHIP01', '7100000', '2025-01-01', 1", InvalidInput },
+        { "DECLARE @created BIT; EXEC api.Budget_Set 'SHIP01', '7100000', '2025-01-01', 1, @created OUTPUT", InvalidInput },
         { "EXEC api.AccountTransaction_Create 'SHIP01', '7000000', '2025-01-01', 1", InvalidInput },
-        { "EXEC api.Budget_Create 'SHIP01', '1234567', '2025-01-01', 1", NotFound },
+        { "DECLARE @created BIT; EXEC api.Budget_Set 'SHIP01', '1234567', '2025-01-01', 1, @created OUTPUT", NotFound },
+        { "DECLARE @created BIT; EXEC api.Budget_Set 'NOPE', '7120000', '2025-01-01', 1, @created OUTPUT", NotFound },
         { "EXEC api.AccountTransaction_Create 'NOPE', '7120000', '2025-01-01', 1", NotFound },
-        { "EXEC api.Budget_Create 'SHIP01', '7120000', '2025-01-15', 1", InvalidInput },
+        { "DECLARE @created BIT; EXEC api.Budget_Set 'SHIP01', '7120000', '2025-01-15', 1, @created OUTPUT", InvalidInput },
+        { "DECLARE @created BIT; EXEC api.Budget_Set 'SHIP01', '7120000', NULL, 1, @created OUTPUT", InvalidInput },
+        { "DECLARE @created BIT; EXEC api.Budget_Set 'SHIP01', '7120000', '2025-01-01', -0.01, @created OUTPUT", InvalidInput },
+        { "DECLARE @created BIT; EXEC api.Budget_Set 'SHIP01', '7120000', '2025-01-01', NULL, @created OUTPUT", InvalidInput },
         { "EXEC api.AccountTransaction_Create 'SHIP01', '7120000', '2025-01-01', -1", InvalidInput },
 
         // An unknown account, an unknown ship, or a date inside the month
@@ -109,12 +116,12 @@ public class ConstraintTests(DatabaseFixture database)
         { "DECLARE @total INT; EXEC api.Crew_ListByShip @ShipCode = 'SHIP01    x', @TotalCount = @total OUTPUT", InvalidInput },
         { "EXEC api.FinancialReport_GetDetail 'SHIP01    x', '2025-07-01'", InvalidInput },
         { "EXEC api.FinancialReport_GetSummary 'SHIP01    x', '2025-07-01'", InvalidInput },
-        { "EXEC api.Budget_Create 'SHIP01    x', '7120000', '2025-01-01', 1", InvalidInput },
+        { "DECLARE @created BIT; EXEC api.Budget_Set 'SHIP01    x', '7120000', '2025-01-01', 1, @created OUTPUT", InvalidInput },
         { "EXEC api.AccountTransaction_Create 'SHIP01    x', '7120000', '2025-01-01', 1", InvalidInput },
 
         // Account numbers: '7120000   x' used to be cut to '7120000   ', which matches 7120000
-        { "EXEC api.Budget_Create 'SHIP01', '7120000   x', '2025-01-01', 1", InvalidInput },
-        { "EXEC api.Budget_Create 'SHIP01', '12345678901', '2025-01-01', 1", InvalidInput },
+        { "DECLARE @created BIT; EXEC api.Budget_Set 'SHIP01', '7120000   x', '2025-01-01', 1, @created OUTPUT", InvalidInput },
+        { "DECLARE @created BIT; EXEC api.Budget_Set 'SHIP01', '12345678901', '2025-01-01', 1, @created OUTPUT", InvalidInput },
         { "EXEC api.AccountTransaction_Create 'SHIP01', '7120000   x', '2025-01-01', 1", InvalidInput },
         { "EXEC api.AccountTransaction_Create 'SHIP01', NULL, '2025-01-01', 1", InvalidInput },
         { "EXEC api.ChartOfAccount_Create '8000012   x', N'x', 'Child', '7100000'", InvalidInput },
@@ -202,14 +209,57 @@ public class ConstraintTests(DatabaseFixture database)
     }
 
     [Fact]
-    public async Task Several_rows_for_one_period_are_allowed()
+    public async Task Several_actual_rows_for_one_period_are_allowed()
     {
         var ship = await database.AddShipAsync();
 
-        await database.AddBudgetAsync(ship, "7135000", "2025-01", 0);
-        await database.AddBudgetAsync(ship, "7135000", "2025-01", 1000);
+        await database.AddActualAsync(ship, "7135000", "2025-01", 300);
+        await database.AddActualAsync(ship, "7135000", "2025-01", 700);
 
         Assert.Equal(
-            2, await database.ScalarAsync<int>("SELECT COUNT(*) FROM dbo.Budgets WHERE ShipCode = @ship;", new { ship }));
+            2, await database.ScalarAsync<int>("SELECT COUNT(*) FROM dbo.AccountTransactions WHERE ShipCode = @ship;", new { ship }));
+    }
+
+    [Fact]
+    public async Task Setting_a_budget_again_replaces_it_and_keeps_the_old_value()
+    {
+        var ship = await database.AddShipAsync();
+
+        // The second call uses a lower-case code; the stored code comes from dbo.Ships.
+        Assert.True(await database.SetBudgetAsync(ship.ToLowerInvariant(), "7135000", "2025-01", 0));
+        Assert.False(await database.SetBudgetAsync(ship, "7135000", "2025-01", 1000));
+
+        Assert.Equal(
+            [(ship, 1000m)],
+            await database.QueryAsync<(string, decimal)>(
+                "SELECT ShipCode, BudgetValue FROM dbo.Budgets WHERE ShipCode = @ship;", new { ship }));
+        Assert.Equal(
+            [0m],
+            await database.QueryAsync<decimal>(
+                "SELECT BudgetValue FROM dbo.BudgetsHistory WHERE ShipCode = @ship;", new { ship }));
+    }
+
+    [Fact]
+    public async Task Setting_the_same_value_adds_no_history()
+    {
+        var ship = await database.AddShipAsync();
+
+        await database.SetBudgetAsync(ship, "7135000", "2025-01", 500);
+        Assert.False(await database.SetBudgetAsync(ship, "7135000", "2025-01", 500.00m));
+
+        Assert.Equal(
+            0, await database.ScalarAsync<int>("SELECT COUNT(*) FROM dbo.BudgetsHistory WHERE ShipCode = @ship;", new { ship }));
+    }
+
+    [Fact]
+    public async Task Budget_set_returns_the_current_budget()
+    {
+        var ship = await database.AddShipAsync();
+
+        var rows = await database.QueryAsync<(string ShipCode, string AccountNumber, DateTime AccountPeriod, decimal BudgetValue)>(
+            "DECLARE @created BIT; EXEC api.Budget_Set @code, '7135000', '2025-01-01', 12.5, @created OUTPUT;",
+            new { code = ship.ToLowerInvariant() });
+
+        Assert.Equal((ship, "7135000", new DateTime(2025, 1, 1), 12.50m), Assert.Single(rows));
     }
 }

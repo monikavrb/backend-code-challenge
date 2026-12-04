@@ -4,8 +4,8 @@
 -- fiscal year containing December 2025, so year-to-date is complete for every month of
 -- 2024 and 2025 whatever the fiscal calendar. Actuals stop at December 2025.
 --
--- The data includes recorded zeros, months with no row at all, several rows per month,
--- and an account (7140000) that only has activity in April and May.
+-- The data includes recorded zeros, months with no row at all, several actual rows per
+-- month, one revised budget, and an account (7140000) that only has activity in April and May.
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 SET NOCOUNT ON;
@@ -135,7 +135,7 @@ ORDER BY parts.ShipCode, parts.AccountPeriod, parts.AccountNumber;
 -- 2025 gives the period and year-to-date figures in the brief's example report.
 INSERT INTO dbo.Budgets (ShipCode, AccountNumber, AccountPeriod, BudgetValue)
 VALUES
-    ('SHIP01', '7135000', '20250101', 0),    ('SHIP01', '7135000', '20250101', 1000),
+    ('SHIP01', '7135000', '20250101', 0),
     ('SHIP01', '7135000', '20250201', 1200), ('SHIP01', '7135000', '20250301', 500),
     ('SHIP01', '7135000', '20250401', 400),  ('SHIP01', '7135000', '20250501', 500),
     ('SHIP01', '7135000', '20250601', 500),  ('SHIP01', '7135000', '20250701', 2200),
@@ -148,6 +148,13 @@ VALUES
     ('SHIP01', '7120000', '20250701', 1100), ('SHIP01', '7120000', '20250801', 400),
     ('SHIP01', '7120000', '20250901', 400),  ('SHIP01', '7120000', '20251001', 400),
     ('SHIP01', '7120000', '20251101', 400),  ('SHIP01', '7120000', '20251201', 400);
+
+-- The brief lists two budgets for 7135000 in January 2025, 0 and 1000. A month has one
+-- budget, so the second is read as a revision: 1000 is current and 0 moves to
+-- dbo.BudgetsHistory. The reports show 1000 either way.
+UPDATE dbo.Budgets
+SET BudgetValue = 1000
+WHERE ShipCode = 'SHIP01' AND AccountNumber = '7135000' AND AccountPeriod = '20250101';
 
 INSERT INTO dbo.AccountTransactions (ShipCode, AccountNumber, AccountPeriod, ActualValue)
 VALUES

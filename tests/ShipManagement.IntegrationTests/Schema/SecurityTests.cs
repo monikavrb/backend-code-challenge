@@ -28,7 +28,7 @@ public class SecurityTests(DatabaseFixture database) : IAsyncLifetime
     [InlineData("EXEC api.FinancialReport_GetSummary 'SHIP01', '2025-07-01';")]
     [InlineData("EXEC api.User_Create N'Role test', 5;")]
     [InlineData("EXEC api.Role_List;")]
-    [InlineData("EXEC api.Budget_Create 'SHIP01', '7120000', '2025-01-01', 100;")]
+    [InlineData("DECLARE @created BIT; EXEC api.Budget_Set 'SHIP01', '7120000', '2025-01-01', 100, @created OUTPUT;")]
     [InlineData("EXEC api.AccountTransaction_Create 'SHIP01', '7120000', '2025-01-01', 100;")]
     [InlineData("EXEC api.ChartOfAccount_Create '7170000', N'Security test', 'Child', '7100000';")]
     public async Task Api_procedures_can_be_executed(string sql) => await RunAsAppAsync(sql);
@@ -39,6 +39,7 @@ public class SecurityTests(DatabaseFixture database) : IAsyncLifetime
     [InlineData("SELECT TOP (1) 1 FROM dbo.CrewMembers;")]
     [InlineData("SELECT TOP (1) 1 FROM dbo.CrewServiceHistory;")]
     [InlineData("SELECT TOP (1) 1 FROM dbo.Budgets;")]
+    [InlineData("SELECT TOP (1) 1 FROM dbo.BudgetsHistory;")]
     [InlineData("SELECT TOP (1) 1 FROM dbo.AccountTransactions;")]
     [InlineData("INSERT INTO dbo.Roles (RoleId, RoleName) VALUES (200, N'Intruder');")]
     [InlineData("UPDATE dbo.Ships SET Status = 'Inactive';")]

@@ -79,3 +79,11 @@ public sealed class FinancialReportQuery
     [AccountPeriod]
     public string? Period { get; init; }
 }
+
+public sealed class SetBudgetRequest
+{
+    /// <summary>Budget for the month: zero or more, with at most two decimal places.</summary>
+    [Required]
+    [Amount]
+    public decimal? Value { get; init; }
+}

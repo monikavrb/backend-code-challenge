@@ -60,5 +60,13 @@ internal static class TestData
         ],
     };
 
+    public static Budget Budget(decimal value) => new()
+    {
+        ShipCode = "SHIP01",
+        AccountNumber = "7120000",
+        Period = "2025-07",
+        Value = value,
+    };
+
     public static PagedResult<T> Page<T>(params T[] items) => new(items, 1, 20, items.Length);
 }

@@ -71,7 +71,7 @@ public sealed class ApiTests : IDisposable
 
         var scheme = document.GetProperty("components").GetProperty("securitySchemes").GetProperty("ApiKey");
         Assert.Equal("X-Api-Key", scheme.GetProperty("name").GetString());
-        Assert.Equal(10, document.GetProperty("paths").EnumerateObject().Count());
+        Assert.Equal(11, document.GetProperty("paths").EnumerateObject().Count());
     }
 
     // Roles
@@ -259,11 +259,69 @@ public sealed class ApiTests : IDisposable
     [InlineData("GET", "/api/v1/ships/BAD-CODE/financial-reports/detail?period=2025-07")]
     [InlineData("PUT", "/api/v1/users/1/ships/BAD-CODE")]
     [InlineData("DELETE", "/api/v1/users/1/ships/BAD-CODE")]
+    [InlineData("PUT", "/api/v1/ships/BAD-CODE/budgets/7120000/2025-07")]
     public async Task Invalid_ship_code_in_the_route_returns_400(string method, string path)
     {
-        var response = await _client.SendAsync(new HttpRequestMessage(new HttpMethod(method), path), Token);
+        var request = new HttpRequestMessage(new HttpMethod(method), path) { Content = Json("""{"value":1}""") };
 
-        await ReadErrorsAsync(response);
+        var response = await _client.SendAsync(request, Token);
+
+        var errors = await ReadErrorsAsync(response);
+        Assert.Contains("shipCode", errors.EnumerateObject().Select(error => error.Name));
+    }
+
+    // Budgets
+
+    [Theory]
+    [InlineData(true, HttpStatusCode.Created)]
+    [InlineData(false, HttpStatusCode.OK)]
+    public async Task Setting_a_budget_is_201_when_new_and_200_when_replaced(bool created, HttpStatusCode expected)
+    {
+        _factory.Budgets.SetAsync("SHIP01", "7120000", new DateOnly(2025, 7, 1), 1500.5m, Arg.Any<CancellationToken>())
+            .Returns(new BudgetSetResult(TestData.Budget(1500.5m), created));
+
+        var response = await _client.PutAsync(
+            "/api/v1/ships/SHIP01/budgets/7120000/2025-07", Json("""{"value":1500.50}"""), Token);
+
+        Assert.Equal(expected, response.StatusCode);
+        Assert.Null(response.Headers.Location);
+        var budget = await response.Content.ReadFromJsonAsync<JsonElement>(Token);
+        Assert.Equal("SHIP01", budget.GetProperty("shipCode").GetString());
+        Assert.Equal("7120000", budget.GetProperty("accountNumber").GetString());
+        Assert.Equal("2025-07", budget.GetProperty("period").GetString());
+        Assert.Equal(1500.5m, budget.GetProperty("value").GetDecimal());
+    }
+
+    [Theory]
+    [InlineData("7120000/2025-07", "{}", "Value")]
+    [InlineData("7120000/2025-07", """{"value":null}""", "Value")]
+    [InlineData("7120000/2025-07", """{"value":-0.01}""", "Value")]
+    [InlineData("7120000/2025-07", """{"value":1.005}""", "Value")]
+    [InlineData("7120000/2025-07", """{"value":10000000000000000}""", "Value")]
+    [InlineData("71A0000/2025-07", """{"value":1}""", "accountNumber")]
+    [InlineData("12345678901/2025-07", """{"value":1}""", "accountNumber")]
+    [InlineData("7120000/2025-13", """{"value":1}""", "period")]
+    [InlineData("7120000/2025-07-01", """{"value":1}""", "period")]
+    [InlineData("7120000/July", """{"value":1}""", "period")]
+    public async Task Invalid_budget_returns_400_naming_the_field(string route, string body, string field)
+    {
+        var response = await _client.PutAsync($"/api/v1/ships/SHIP01/budgets/{route}", Json(body), Token);
+
+        var errors = await ReadErrorsAsync(response);
+        Assert.Contains(field, errors.EnumerateObject().Select(error => error.Name));
+        Assert.Empty(_factory.Budgets.ReceivedCalls());
+    }
+
+    [Fact]
+    public async Task A_budget_with_trailing_zeros_is_accepted()
+    {
+        _factory.Budgets.SetAsync("SHIP01", "7120000", new DateOnly(2025, 7, 1), 1.5m, Arg.Any<CancellationToken>())
+            .Returns(new BudgetSetResult(TestData.Budget(1.5m), Created: true));
+
+        var response = await _client.PutAsync(
+            "/api/v1/ships/SHIP01/budgets/7120000/2025-07", Json("""{"value":1.500}"""), Token);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
     }
 
     // Financial reports

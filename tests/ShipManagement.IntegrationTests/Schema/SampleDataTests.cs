@@ -151,8 +151,11 @@ public class SampleDataTests(DatabaseFixture database)
               AND ((CrewMemberId = 'CREW001' AND SignOnDate = '2025-04-05' AND EndOfContractDate = '2025-07-05')
                 OR (CrewMemberId = 'CREW002' AND SignOnDate = '2025-04-04' AND EndOfContractDate = '2025-07-04'));
             """));
-        Assert.Equal([0m, 1000m], await database.QueryAsync<decimal>(
-            "SELECT BudgetValue FROM dbo.Budgets WHERE ShipCode = 'SHIP01' AND AccountNumber = '7135000' AND AccountPeriod = '2025-01-01' ORDER BY BudgetValue;"));
+        // The brief's two January budgets: 1000 is current and 0 is the replaced value.
+        Assert.Equal([1000m], await database.QueryAsync<decimal>(
+            "SELECT BudgetValue FROM dbo.Budgets WHERE ShipCode = 'SHIP01' AND AccountNumber = '7135000' AND AccountPeriod = '2025-01-01';"));
+        Assert.Equal([0m], await database.QueryAsync<decimal>(
+            "SELECT BudgetValue FROM dbo.BudgetsHistory WHERE ShipCode = 'SHIP01' AND AccountNumber = '7135000' AND AccountPeriod = '2025-01-01';"));
         Assert.Equal([0m, 300m, 700m], await database.QueryAsync<decimal>(
             "SELECT ActualValue FROM dbo.AccountTransactions WHERE ShipCode = 'SHIP01' AND AccountNumber = '7135000' AND AccountPeriod = '2025-01-01' ORDER BY ActualValue;"));
     }

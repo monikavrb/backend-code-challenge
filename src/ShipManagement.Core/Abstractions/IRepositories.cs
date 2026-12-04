@@ -44,6 +44,13 @@ public interface ICrewRepository
         string shipCode, CrewListFilter filter, PageRequest page, CancellationToken cancellationToken);
 }
 
+public interface IBudgetRepository
+{
+    /// <summary>Creates the budget, or replaces the value of the existing one.</summary>
+    Task<BudgetSetResult> SetAsync(
+        string shipCode, string accountNumber, DateOnly period, decimal value, CancellationToken cancellationToken);
+}
+
 public interface IFinancialReportRepository
 {
     Task<FinancialReport> GetDetailAsync(string shipCode, DateOnly period, CancellationToken cancellationToken);

@@ -65,9 +65,12 @@ Every route except `/health` and Swagger needs an `X-Api-Key` header.
 | GET | `/api/v1/ships/{shipCode}/crew?pageNumber=&pageSize=&sortBy=&sortDirection=&search=` | 200 |
 | GET | `/api/v1/ships/{shipCode}/financial-reports/detail?period=2025-07` | 200 |
 | GET | `/api/v1/ships/{shipCode}/financial-reports/summary?period=2025-07` | 200 |
+| PUT | `/api/v1/ships/{shipCode}/budgets/{accountNumber}/{period}` with `{ "value": 1000 }` | 201, or 200 if it replaced the budget |
 | GET | `/health` | 200 or 503 |
 
 Lists are paged (20 by default, 100 at most). Ship lists show every status unless `status=Active` or `status=Inactive` is given.
+
+A budget is set for one child account and month, for example `PUT /api/v1/ships/SHIP01/budgets/7120000/2025-07`. Sending it again replaces the value, and the old value is kept in the budget history. The value must be zero or more with at most two decimal places; more places are rejected, not rounded. Budgets can be set for inactive ships.
 
 Errors are [problem details](https://www.rfc-editor.org/rfc/rfc9457) with a `traceId`:
 
@@ -121,8 +124,8 @@ Ship codes, account numbers, user and ship names and account descriptions have o
 | Crew status is calculated, not stored | It changes with the date |
 | `AccountPeriod` is a `DATE` limited to the first of a month | Fiscal ranges become simple comparisons and a month has one representation |
 | Amounts are `NOT NULL` and not negative | Missing data is the absence of a row, so there is one way to say "unknown" |
-| No unique key on ship, account and period | The brief's own sample repeats one; rows are summed |
-| Budgets and transactions are both entry lists | A period's value is the sum of its rows. The brief leaves this open, and summing also gives the right answer if the intent was one row per period |
+| One budget per ship, account and month; transactions are entry lists | Setting a budget again replaces it, so a revised budget is never added to the original. A month's actual is the sum of its transactions |
+| Budget history is kept | `dbo.Budgets` is a system-versioned temporal table. Replaced values stay in `dbo.BudgetsHistory` with the time they applied, so the original budget can still be reported |
 | Postings to child accounts only, and accounts placed under parent accounts only, checked by the insert procedures | All writes go through the `api` procedures, so the tables need no extra type columns; see the [ERD](docs/ERD.md) |
 
 Functions hold the reusable rules: age, crew status, fiscal year start, account roll-up and the report itself.
@@ -153,12 +156,13 @@ The brief leaves some points open. These are the choices made.
 12. **Search.** One term is compared with every column except Status. Dates match partly (`05 Apr`, `2025-04`). Age matches exactly.
 13. **Dates.** "Today" is the UTC date. `Crew_ListByShip` accepts `@AsOfDate` for tests; the API does not expose it.
 14. **Ship codes and crew member ids.** The brief gives no format. Its samples (`SHIP01`, `CREW001`) are short codes of letters and digits, so both are limited to 1 to 10 letters or digits. This also keeps ship codes safe in URLs such as `/api/v1/ships/SHIP01`.
+15. **The brief's repeated budget row.** SHIP01, account 7135000, January 2025 is listed twice, with 0 and 1000. A month has one budget, so the second row is read as a revision: 1000 is the budget and 0 is in the history. The reports show 1000, the same as adding the rows up.
 
 ## Sample data
 
 Six ships, 178 crew members and four ships with budgets and actuals. Values are calculated and never random.
 
-- The four accounts and the rows given in the brief are included unchanged. The other accounts are illustrative and are not taken from the referenced chart of accounts.
+- The four accounts and the rows given in the brief are included unchanged, except that the brief's repeated January budget is stored as a revision (interpretation 15). The other accounts are illustrative and are not taken from the referenced chart of accounts.
 - Crew dates are relative to the day of seeding, so all four statuses appear. They do not move afterwards: people who are Onboard become Relief Due as time passes. Reseed by dropping the database and running the migrator again.
 - Ranks include promoted officers whose earlier contracts keep a lower rank, planned contracts at a higher rank, and two people without a contract.
 - Ships whose fiscal year starts before January 2024 have earlier periods too, so year-to-date is complete from January 2024.

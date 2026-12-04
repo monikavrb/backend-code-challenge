@@ -93,6 +93,24 @@ public class ServiceTests
         await _reports.Received(1).GetSummaryAsync("SHIP01", period, Token);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Budget_period_is_converted_to_the_first_of_the_month(bool created)
+    {
+        var budgets = Substitute.For<IBudgetRepository>();
+        budgets.SetAsync("SHIP01", "7120000", new DateOnly(2025, 7, 1), 1500.5m, Token)
+            .Returns(new BudgetSetResult(TestData.Budget(1500.5m), created));
+        var service = new BudgetService(budgets, NullLogger<BudgetService>.Instance);
+
+        var result = await service.SetAsync(
+            "SHIP01", "7120000", "2025-07", new SetBudgetRequest { Value = 1500.5m }, Token);
+
+        Assert.Equal(created, result.Created);
+        Assert.Equal(1500.5m, result.Budget.Value);
+        await budgets.Received(1).SetAsync("SHIP01", "7120000", new DateOnly(2025, 7, 1), 1500.5m, Token);
+    }
+
     [Fact]
     public void Unknown_status_filter_is_not_silently_ignored() =>
         Assert.Throws<ArgumentOutOfRangeException>(() => ((ShipStatusFilter)99).ToStatus());

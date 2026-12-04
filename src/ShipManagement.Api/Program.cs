@@ -39,6 +39,7 @@ builder.Services.AddScoped<RoleService>();
 builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<ShipService>();
 builder.Services.AddScoped<CrewService>();
+builder.Services.AddScoped<BudgetService>();
 builder.Services.AddScoped<FinancialReportService>();
 
 builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database");

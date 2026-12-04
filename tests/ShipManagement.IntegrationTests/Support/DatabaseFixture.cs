@@ -139,10 +139,23 @@ public class DatabaseFixture : IAsyncLifetime
         return crewMemberId;
     }
 
-    public Task AddBudgetAsync(string shipCode, string account, string period, decimal value) =>
-        ExecuteAsync(
-            "INSERT INTO dbo.Budgets (ShipCode, AccountNumber, AccountPeriod, BudgetValue) VALUES (@shipCode, @account, @period, @value);",
-            new { shipCode, account, period = period + "-01", value });
+    /// <summary>Creates or replaces the budget through api.Budget_Set.</summary>
+    /// <returns>True when the budget is new.</returns>
+    public async Task<bool> SetBudgetAsync(string shipCode, string account, string period, decimal value)
+    {
+        var parameters = new DynamicParameters(new
+        {
+            ShipCode = shipCode,
+            AccountNumber = account,
+            AccountPeriod = period + "-01",
+            BudgetValue = value,
+        });
+        parameters.Add("Created", dbType: DbType.Boolean, direction: ParameterDirection.Output);
+
+        await using var connection = await OpenAsync();
+        await connection.ExecuteAsync("api.Budget_Set", parameters, commandType: CommandType.StoredProcedure);
+        return parameters.Get<bool>("Created");
+    }
 
     public Task AddActualAsync(string shipCode, string account, string period, decimal value) =>
         ExecuteAsync(

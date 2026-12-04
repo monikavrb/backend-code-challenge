@@ -29,35 +29,40 @@ CREATE INDEX IX_ChartOfAccounts_Parent
 GO
 
 -- Budgets and transactions may only be posted to child accounts. The foreign key
--- only proves the account exists; the api insert procedures check that it is a
--- child (see 03_procedures/0007_finance_postings.sql).
+-- only proves the account exists; the api procedures check that it is a child
+-- (see 03_procedures/0007_finance_postings.sql).
 --
--- There is deliberately no unique key on (ShipCode, AccountNumber, AccountPeriod):
--- several rows may exist for one period and the reports add them up.
+-- A ship has one budget per account and month. Setting it again replaces the value
+-- (api.Budget_Set), so a revised budget is never added to the original. System
+-- versioning keeps every replaced value in dbo.BudgetsHistory with the time it
+-- applied, so the original budget can still be reported. ValidFrom and ValidTo are
+-- HIDDEN, so they appear only when named.
+--
+-- The primary key is in the order the reports read: one ship, a range of periods.
 --
 -- Values are NOT NULL. "Unknown / not applicable" is represented by the absence of
 -- a row, which the reports return as NULL; a recorded zero stays 0.
 CREATE TABLE dbo.Budgets
 (
-    BudgetId      BIGINT IDENTITY(1, 1) NOT NULL,
-    ShipCode      VARCHAR(10)           NOT NULL,
-    AccountNumber VARCHAR(10)           NOT NULL,
-    AccountPeriod DATE                  NOT NULL,
-    BudgetValue   DECIMAL(18, 2)        NOT NULL,
+    ShipCode      VARCHAR(10)    NOT NULL,
+    AccountNumber VARCHAR(10)    NOT NULL,
+    AccountPeriod DATE           NOT NULL,
+    BudgetValue   DECIMAL(18, 2) NOT NULL,
+    ValidFrom     DATETIME2(7) GENERATED ALWAYS AS ROW START HIDDEN NOT NULL,
+    ValidTo       DATETIME2(7) GENERATED ALWAYS AS ROW END HIDDEN NOT NULL,
+    PERIOD FOR SYSTEM_TIME (ValidFrom, ValidTo),
 
-    CONSTRAINT PK_Budgets PRIMARY KEY CLUSTERED (BudgetId),
+    CONSTRAINT PK_Budgets PRIMARY KEY CLUSTERED (ShipCode, AccountPeriod, AccountNumber),
     CONSTRAINT FK_Budgets_Ships FOREIGN KEY (ShipCode) REFERENCES dbo.Ships (ShipCode),
     CONSTRAINT FK_Budgets_ChartOfAccounts
         FOREIGN KEY (AccountNumber) REFERENCES dbo.ChartOfAccounts (AccountNumber),
     CONSTRAINT CK_Budgets_AccountPeriod_FirstOfMonth CHECK (DAY(AccountPeriod) = 1),
     CONSTRAINT CK_Budgets_BudgetValue_NotNegative CHECK (BudgetValue >= 0)
-);
+)
+WITH (SYSTEM_VERSIONING = ON (HISTORY_TABLE = dbo.BudgetsHistory));
 GO
 
-CREATE INDEX IX_Budgets_Ship_Period_Account
-    ON dbo.Budgets (ShipCode, AccountPeriod, AccountNumber)
-    INCLUDE (BudgetValue);
-GO
+-- Transactions stay an entry list: a month may hold several, and the reports add them up.
 
 CREATE TABLE dbo.AccountTransactions
 (

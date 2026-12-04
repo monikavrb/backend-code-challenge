@@ -143,6 +143,51 @@ public sealed class ApiEndToEndTests : IDisposable
             line => Assert.Equal("Parent", line.GetProperty("accountType").GetString()));
     }
 
+    [Fact]
+    public async Task A_budget_can_be_set_and_revised()
+    {
+        var ship = await _database.AddShipAsync();
+        var budget = $"/api/v1/ships/{ship.ToLowerInvariant()}/budgets/7120000/2025-07";
+
+        var created = await _client.PutAsJsonAsync(budget, new { value = 500 }, Token);
+        var replaced = await _client.PutAsJsonAsync(budget, new { value = 800.25m }, Token);
+        var repeated = await _client.PutAsJsonAsync(budget, new { value = 800.25m }, Token);
+
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        Assert.Null(created.Headers.Location);
+        Assert.Equal(HttpStatusCode.OK, replaced.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, repeated.StatusCode);
+
+        var body = await replaced.Content.ReadFromJsonAsync<JsonElement>(Token);
+        Assert.Equal(ship, body.GetProperty("shipCode").GetString());
+        Assert.Equal("7120000", body.GetProperty("accountNumber").GetString());
+        Assert.Equal("2025-07", body.GetProperty("period").GetString());
+        Assert.Equal(800.25m, body.GetProperty("value").GetDecimal());
+
+        var report = await _client.GetFromJsonAsync<JsonElement>(
+            $"/api/v1/ships/{ship}/financial-reports/detail?period=2025-07", Token);
+        var line = report.GetProperty("lines").EnumerateArray()
+            .Single(line => line.GetProperty("accountNumber").GetString() == "7120000");
+        Assert.Equal(800.25m, line.GetProperty("periodBudget").GetDecimal());
+        Assert.Equal(1, await _database.ScalarAsync<int>(
+            "SELECT COUNT(*) FROM dbo.BudgetsHistory WHERE ShipCode = @ship;", new { ship }));
+    }
+
+    // None of these writes anything, so SHIP01's sample budgets are untouched.
+    [Theory]
+    [InlineData("/api/v1/ships/NOPE/budgets/7120000/2025-07", HttpStatusCode.NotFound, "Ship was not found.")]
+    [InlineData("/api/v1/ships/SHIP01/budgets/1234567/2025-07", HttpStatusCode.NotFound, "Account was not found.")]
+    [InlineData("/api/v1/ships/SHIP01/budgets/7100000/2025-07", HttpStatusCode.BadRequest, "Amounts can only be posted to child accounts.")]
+    public async Task Budgets_for_an_unknown_ship_or_account_or_a_parent_account_are_rejected(
+        string path, HttpStatusCode expected, string detail)
+    {
+        var response = await _client.PutAsJsonAsync(path, new { value = 100 }, Token);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(Token);
+
+        Assert.Equal(expected, response.StatusCode);
+        Assert.Equal(detail, problem.GetProperty("detail").GetString());
+    }
+
     [Theory]
     [InlineData("GET", "/api/v1/users/999999", HttpStatusCode.NotFound)]
     [InlineData("GET", "/api/v1/users/999999/ships", HttpStatusCode.NotFound)]

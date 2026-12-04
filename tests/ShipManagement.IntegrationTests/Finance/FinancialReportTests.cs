@@ -19,7 +19,8 @@ public class FinancialReportTests(DatabaseFixture database)
     {
         var ship = await database.AddShipAsync("0112");
 
-        // January to June totals, then July, split over several rows as in the sample data.
+        // January to June totals, then July. As in the sample data, January's actuals are split
+        // over several rows and its budget is revised from 0 to 1000.
         await PostAsync(ship, Scholarships, "2025-01", budgets: [0, 1000], actuals: [300, 0, 700]);
         await PostAsync(ship, Scholarships, "2025-02", budgets: [1200], actuals: [700]);
         await PostAsync(ship, Scholarships, "2025-06", budgets: [1900], actuals: [2400]);
@@ -87,7 +88,7 @@ public class FinancialReportTests(DatabaseFixture database)
     {
         var ship = await database.AddShipAsync();
         await PostAsync(ship, Awards, "2025-07", actuals: [50]);
-        await PostAsync(ship, Scholarships, "2025-07", budgets: [0, 0], actuals: [70]);
+        await PostAsync(ship, Scholarships, "2025-07", budgets: [0], actuals: [70]);
         await PostAsync(ship, TrainingGrants, "2025-07", budgets: [30]);
 
         var lines = (await DetailAsync(ship, "2025-07")).ToDictionary(line => line.AccountNumber);
@@ -96,6 +97,18 @@ public class FinancialReportTests(DatabaseFixture database)
         AssertLine(lines[Scholarships], 70, 0, 70, 70, 0, 70);
         AssertLine(lines[TrainingGrants], null, 30, -30, null, 30, -30);
         AssertLine(lines[Group], 120, 30, 90, 120, 30, 90);
+    }
+
+    [Fact]
+    public async Task A_revised_budget_replaces_the_previous_one()
+    {
+        var ship = await database.AddShipAsync();
+        await PostAsync(ship, Awards, "2025-06", budgets: [300]);
+        await PostAsync(ship, Awards, "2025-07", budgets: [500, 800], actuals: [700]);
+
+        var line = (await DetailAsync(ship, "2025-07")).Single(line => line.AccountNumber == Awards);
+
+        AssertLine(line, 700, 800, -100, 700, 1100, -400);
     }
 
     [Fact]
@@ -303,12 +316,13 @@ public class FinancialReportTests(DatabaseFixture database)
             (line.PeriodActual, line.PeriodBudget, line.PeriodVariance, line.YtdActual, line.YtdBudget, line.YtdVariance));
     }
 
+    // Each budget value is set in turn, so the last one is the budget. Each actual is a new row.
     private async Task PostAsync(
         string ship, string account, string period, decimal[]? budgets = null, decimal[]? actuals = null)
     {
         foreach (var value in budgets ?? [])
         {
-            await database.AddBudgetAsync(ship, account, period, value);
+            await database.SetBudgetAsync(ship, account, period, value);
         }
 
         foreach (var value in actuals ?? [])

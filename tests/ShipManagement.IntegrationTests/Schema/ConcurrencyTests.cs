@@ -32,6 +32,23 @@ public class ConcurrencyTests(ConcurrencyTests.SnapshotDatabase database)
     }
 
     [Fact]
+    public async Task Overlapping_budget_sets_create_one_row_and_both_succeed()
+    {
+        var ship = await database.AddShipAsync();
+        var values = new Queue<decimal>([200m, 300m]);
+
+        var (first, second) = await OverlapAsync(connection =>
+            SetBudgetAsync(connection.Connection, connection.Transaction, ship, values.Dequeue()));
+
+        Assert.True(await first);
+        Assert.False(await second);
+        Assert.Equal(
+            [300m],
+            await database.QueryAsync<decimal>(
+                "SELECT BudgetValue FROM dbo.Budgets WHERE ShipCode = @ship;", new { ship }));
+    }
+
+    [Fact]
     public async Task Overlapping_ship_creation_reports_a_conflict()
     {
         var ship = DatabaseFixture.UniqueCode("R");
@@ -59,6 +76,24 @@ public class ConcurrencyTests(ConcurrencyTests.SnapshotDatabase database)
 
         await connection.ExecuteAsync(
             "api.UserShip_Assign", parameters, transaction, commandType: CommandType.StoredProcedure);
+
+        return parameters.Get<bool>("Created");
+    }
+
+    private static async Task<bool> SetBudgetAsync(
+        SqlConnection connection, SqlTransaction? transaction, string ship, decimal value)
+    {
+        var parameters = new DynamicParameters(new
+        {
+            ShipCode = ship,
+            AccountNumber = "7120000",
+            AccountPeriod = new DateTime(2025, 7, 1),
+            BudgetValue = value,
+        });
+        parameters.Add("Created", dbType: DbType.Boolean, direction: ParameterDirection.Output);
+
+        await connection.ExecuteAsync(
+            "api.Budget_Set", parameters, transaction, commandType: CommandType.StoredProcedure);
 
         return parameters.Get<bool>("Created");
     }
