@@ -71,7 +71,7 @@ public sealed class ApiTests : IDisposable
 
         var scheme = document.GetProperty("components").GetProperty("securitySchemes").GetProperty("ApiKey");
         Assert.Equal("X-Api-Key", scheme.GetProperty("name").GetString());
-        Assert.Equal(11, document.GetProperty("paths").EnumerateObject().Count());
+        Assert.Equal(14, document.GetProperty("paths").EnumerateObject().Count());
     }
 
     // Roles
@@ -260,9 +260,20 @@ public sealed class ApiTests : IDisposable
     [InlineData("PUT", "/api/v1/users/1/ships/BAD-CODE")]
     [InlineData("DELETE", "/api/v1/users/1/ships/BAD-CODE")]
     [InlineData("PUT", "/api/v1/ships/BAD-CODE/budgets/7120000/2025-07")]
+    [InlineData("GET", "/api/v1/ships/BAD-CODE/budgets/7120000/2025-07")]
+    [InlineData("DELETE", "/api/v1/ships/BAD-CODE/budgets/7120000/2025-07")]
+    [InlineData("GET", "/api/v1/ships/BAD-CODE/budgets")]
+    [InlineData("POST", "/api/v1/ships/BAD-CODE/account-transactions")]
+    [InlineData("GET", "/api/v1/ships/BAD-CODE/account-transactions")]
+    [InlineData("GET", "/api/v1/ships/BAD-CODE/account-transactions/1")]
+    [InlineData("PUT", "/api/v1/ships/BAD-CODE/account-transactions/1")]
+    [InlineData("DELETE", "/api/v1/ships/BAD-CODE/account-transactions/1")]
     public async Task Invalid_ship_code_in_the_route_returns_400(string method, string path)
     {
-        var request = new HttpRequestMessage(new HttpMethod(method), path) { Content = Json("""{"value":1}""") };
+        var request = new HttpRequestMessage(new HttpMethod(method), path)
+        {
+            Content = Json("""{"value":1,"accountNumber":"7120000","period":"2025-07"}"""),
+        };
 
         var response = await _client.SendAsync(request, Token);
 
@@ -284,7 +295,9 @@ public sealed class ApiTests : IDisposable
             "/api/v1/ships/SHIP01/budgets/7120000/2025-07", Json("""{"value":1500.50}"""), Token);
 
         Assert.Equal(expected, response.StatusCode);
-        Assert.Null(response.Headers.Location);
+        Assert.Equal(
+            created ? "/api/v1/ships/SHIP01/budgets/7120000/2025-07" : null,
+            response.Headers.Location?.AbsolutePath);
         var budget = await response.Content.ReadFromJsonAsync<JsonElement>(Token);
         Assert.Equal("SHIP01", budget.GetProperty("shipCode").GetString());
         Assert.Equal("7120000", budget.GetProperty("accountNumber").GetString());
@@ -310,6 +323,174 @@ public sealed class ApiTests : IDisposable
         var errors = await ReadErrorsAsync(response);
         Assert.Contains(field, errors.EnumerateObject().Select(error => error.Name));
         Assert.Empty(_factory.Budgets.ReceivedCalls());
+    }
+
+    [Fact]
+    public async Task Getting_and_deleting_a_budget_use_its_account_and_period()
+    {
+        _factory.Budgets.GetAsync("SHIP01", "7120000", new DateOnly(2025, 7, 1), Arg.Any<CancellationToken>())
+            .Returns(TestData.Budget(1500.5m));
+
+        var get = await _client.GetAsync("/api/v1/ships/SHIP01/budgets/7120000/2025-07", Token);
+        var delete = await _client.DeleteAsync("/api/v1/ships/SHIP01/budgets/7120000/2025-07", Token);
+
+        Assert.Equal(HttpStatusCode.OK, get.StatusCode);
+        Assert.Equal(1500.5m, (await get.Content.ReadFromJsonAsync<JsonElement>(Token)).GetProperty("value").GetDecimal());
+        Assert.Equal(HttpStatusCode.NoContent, delete.StatusCode);
+        await _factory.Budgets.Received(1).DeleteAsync("SHIP01", "7120000", new DateOnly(2025, 7, 1), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Budget_list_binds_every_option()
+    {
+        _factory.Budgets.ListAsync(
+                "SHIP01", new DateOnly(2025, 7, 1), "7120000", new PageRequest(2, 5), Arg.Any<CancellationToken>())
+            .Returns(TestData.Page(TestData.Budget(1m)));
+
+        var page = await _client.GetFromJsonAsync<JsonElement>(
+            "/api/v1/ships/SHIP01/budgets?period=2025-07&accountNumber=7120000&pageNumber=2&pageSize=5", Token);
+
+        Assert.Single(page.GetProperty("items").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Budget_list_filters_are_optional()
+    {
+        _factory.Budgets.ListAsync("SHIP01", null, null, new PageRequest(1, 20), Arg.Any<CancellationToken>())
+            .Returns(TestData.Page(TestData.Budget(1m)));
+
+        var page = await _client.GetFromJsonAsync<JsonElement>("/api/v1/ships/SHIP01/budgets", Token);
+
+        Assert.Single(page.GetProperty("items").EnumerateArray());
+    }
+
+    [Theory]
+    [InlineData("GET", "/71A0000/2025-07", "accountNumber")]
+    [InlineData("GET", "/7120000/2025-13", "period")]
+    [InlineData("DELETE", "/71A0000/2025-07", "accountNumber")]
+    [InlineData("DELETE", "/7120000/July", "period")]
+    [InlineData("GET", "?period=2025-7", "Period")]
+    [InlineData("GET", "?accountNumber=71A", "AccountNumber")]
+    [InlineData("GET", "?pageNumber=0", "PageNumber")]
+    public async Task Invalid_budget_route_or_filter_returns_400(string method, string suffix, string field)
+    {
+        var response = await _client.SendAsync(
+            new HttpRequestMessage(new HttpMethod(method), "/api/v1/ships/SHIP01/budgets" + suffix), Token);
+
+        var errors = await ReadErrorsAsync(response);
+        Assert.Contains(field, errors.EnumerateObject().Select(error => error.Name));
+        Assert.Empty(_factory.Budgets.ReceivedCalls());
+    }
+
+    // Account transactions
+
+    private const string Transactions = "/api/v1/ships/SHIP01/account-transactions";
+
+    [Fact]
+    public async Task Posting_a_transaction_returns_201_with_its_location()
+    {
+        _factory.Transactions.CreateAsync(
+                "SHIP01", new AccountTransactionInput("7120000", new DateOnly(2025, 7, 1), 2500m), Arg.Any<CancellationToken>())
+            .Returns(TestData.Transaction(42));
+
+        var response = await _client.PostAsync(
+            Transactions, Json("""{"accountNumber":"7120000","period":"2025-07","value":2500}"""), Token);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.EndsWith("/api/v1/ships/SHIP01/account-transactions/42", response.Headers.Location?.ToString());
+        var transaction = await response.Content.ReadFromJsonAsync<JsonElement>(Token);
+        Assert.Equal(42, transaction.GetProperty("transactionId").GetInt64());
+        Assert.Equal("2025-07", transaction.GetProperty("period").GetString());
+        Assert.Equal(2500m, transaction.GetProperty("value").GetDecimal());
+    }
+
+    [Fact]
+    public async Task Transaction_list_binds_every_option()
+    {
+        _factory.Transactions.ListAsync(
+                "SHIP01", new DateOnly(2025, 7, 1), "7120000", new PageRequest(2, 5), Arg.Any<CancellationToken>())
+            .Returns(TestData.Page(TestData.Transaction()));
+
+        var page = await _client.GetFromJsonAsync<JsonElement>(
+            $"{Transactions}?period=2025-07&accountNumber=7120000&pageNumber=2&pageSize=5", Token);
+
+        Assert.Single(page.GetProperty("items").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Transaction_list_filters_are_optional()
+    {
+        _factory.Transactions.ListAsync("SHIP01", null, null, new PageRequest(1, 20), Arg.Any<CancellationToken>())
+            .Returns(TestData.Page(TestData.Transaction()));
+
+        var page = await _client.GetFromJsonAsync<JsonElement>(Transactions, Token);
+
+        Assert.Single(page.GetProperty("items").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Getting_correcting_and_deleting_a_transaction_use_its_id()
+    {
+        _factory.Transactions.GetByIdAsync("SHIP01", 42, Arg.Any<CancellationToken>()).Returns(TestData.Transaction(42));
+        _factory.Transactions.UpdateAsync(
+                "SHIP01", 42, new AccountTransactionInput("7135000", new DateOnly(2025, 6, 1), 2000m), Arg.Any<CancellationToken>())
+            .Returns(TestData.Transaction(42, 2000m));
+
+        var get = await _client.GetAsync($"{Transactions}/42", Token);
+        var put = await _client.PutAsync(
+            $"{Transactions}/42", Json("""{"accountNumber":"7135000","period":"2025-06","value":2000}"""), Token);
+        var delete = await _client.DeleteAsync($"{Transactions}/42", Token);
+
+        Assert.Equal(HttpStatusCode.OK, get.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, put.StatusCode);
+        Assert.Equal(2000m, (await put.Content.ReadFromJsonAsync<JsonElement>(Token)).GetProperty("value").GetDecimal());
+        Assert.Equal(HttpStatusCode.NoContent, delete.StatusCode);
+        await _factory.Transactions.Received(1).DeleteAsync("SHIP01", 42, Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("POST", "", "{}", "AccountNumber")]
+    [InlineData("POST", "", """{"accountNumber":"7120000","value":1}""", "Period")]
+    [InlineData("POST", "", """{"accountNumber":"7120000","period":"2025-07"}""", "Value")]
+    [InlineData("POST", "", """{"accountNumber":"71A","period":"2025-07","value":1}""", "AccountNumber")]
+    [InlineData("POST", "", """{"accountNumber":"7120000","period":"2025-07-01","value":1}""", "Period")]
+    [InlineData("POST", "", """{"accountNumber":"7120000","period":"2025-07","value":-1}""", "Value")]
+    [InlineData("POST", "", """{"accountNumber":"7120000","period":"2025-07","value":1.005}""", "Value")]
+    [InlineData("PUT", "/42", """{"accountNumber":"7120000","period":"2025-13","value":1}""", "Period")]
+    [InlineData("PUT", "/42", """{"period":"2025-07","value":1}""", "AccountNumber")]
+    public async Task Invalid_transaction_returns_400_naming_the_field(string method, string suffix, string body, string field)
+    {
+        var request = new HttpRequestMessage(new HttpMethod(method), Transactions + suffix) { Content = Json(body) };
+
+        var response = await _client.SendAsync(request, Token);
+
+        var errors = await ReadErrorsAsync(response);
+        Assert.Contains(field, errors.EnumerateObject().Select(error => error.Name));
+        Assert.Empty(_factory.Transactions.ReceivedCalls());
+    }
+
+    [Theory]
+    [InlineData("?period=2025-7", "Period")]
+    [InlineData("?accountNumber=71A", "AccountNumber")]
+    [InlineData("?pageSize=101", "PageSize")]
+    public async Task Invalid_transaction_list_options_return_400(string query, string field)
+    {
+        var response = await _client.GetAsync(Transactions + query, Token);
+
+        var errors = await ReadErrorsAsync(response);
+        Assert.Contains(field, errors.EnumerateObject().Select(error => error.Name));
+        Assert.Empty(_factory.Transactions.ReceivedCalls());
+    }
+
+    [Theory]
+    [InlineData("GET")]
+    [InlineData("DELETE")]
+    public async Task A_transaction_id_that_is_not_a_number_is_not_found(string method)
+    {
+        var response = await _client.SendAsync(new HttpRequestMessage(new HttpMethod(method), $"{Transactions}/abc"), Token);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Empty(_factory.Transactions.ReceivedCalls());
     }
 
     [Fact]

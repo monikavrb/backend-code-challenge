@@ -112,6 +112,45 @@ public class ServiceTests
     }
 
     [Fact]
+    public async Task Budget_get_list_and_delete_convert_the_period_to_the_first_of_the_month()
+    {
+        var budgets = Substitute.For<IBudgetRepository>();
+        var service = new BudgetService(budgets, NullLogger<BudgetService>.Instance);
+        var july = new DateOnly(2025, 7, 1);
+
+        await service.GetAsync("SHIP01", "7120000", "2025-07", Token);
+        await service.DeleteAsync("SHIP01", "7120000", "2025-07", Token);
+        await service.ListAsync("SHIP01", new PostingListQuery { Period = "2025-07", AccountNumber = "7120000" }, Token);
+        await service.ListAsync("SHIP01", new PostingListQuery(), Token);
+
+        await budgets.Received(1).GetAsync("SHIP01", "7120000", july, Token);
+        await budgets.Received(1).DeleteAsync("SHIP01", "7120000", july, Token);
+        await budgets.Received(1).ListAsync("SHIP01", july, "7120000", new PageRequest(1, 20), Token);
+        await budgets.Received(1).ListAsync("SHIP01", null, null, new PageRequest(1, 20), Token);
+    }
+
+    [Fact]
+    public async Task Transaction_periods_are_converted_to_the_first_of_the_month()
+    {
+        var transactions = Substitute.For<IAccountTransactionRepository>();
+        var service = new AccountTransactionService(transactions, NullLogger<AccountTransactionService>.Instance);
+        var request = new AccountTransactionRequest { AccountNumber = "7120000", Period = "2025-07", Value = 2500m };
+        var input = new AccountTransactionInput("7120000", new DateOnly(2025, 7, 1), 2500m);
+        transactions.CreateAsync("SHIP01", input, Token).Returns(TestData.Transaction());
+        transactions.UpdateAsync("SHIP01", 42, input, Token).Returns(TestData.Transaction());
+
+        await service.CreateAsync("SHIP01", request, Token);
+        await service.UpdateAsync("SHIP01", 42, request, Token);
+        await service.ListAsync("SHIP01", new PostingListQuery { Period = "2025-07", AccountNumber = "7120000" }, Token);
+        await service.ListAsync("SHIP01", new PostingListQuery(), Token);
+
+        await transactions.Received(1).CreateAsync("SHIP01", input, Token);
+        await transactions.Received(1).UpdateAsync("SHIP01", 42, input, Token);
+        await transactions.Received(1).ListAsync("SHIP01", new DateOnly(2025, 7, 1), "7120000", new PageRequest(1, 20), Token);
+        await transactions.Received(1).ListAsync("SHIP01", null, null, new PageRequest(1, 20), Token);
+    }
+
+    [Fact]
     public void Unknown_status_filter_is_not_silently_ignored() =>
         Assert.Throws<ArgumentOutOfRangeException>(() => ((ShipStatusFilter)99).ToStatus());
 

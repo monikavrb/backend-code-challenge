@@ -68,5 +68,14 @@ internal static class TestData
         Value = value,
     };
 
+    public static AccountTransaction Transaction(long transactionId = 42, decimal value = 2500m) => new()
+    {
+        TransactionId = transactionId,
+        ShipCode = "SHIP01",
+        AccountNumber = "7120000",
+        Period = "2025-07",
+        Value = value,
+    };
+
     public static PagedResult<T> Page<T>(params T[] items) => new(items, 1, 20, items.Length);
 }

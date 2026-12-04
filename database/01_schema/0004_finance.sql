@@ -62,8 +62,11 @@ CREATE TABLE dbo.Budgets
 WITH (SYSTEM_VERSIONING = ON (HISTORY_TABLE = dbo.BudgetsHistory));
 GO
 
--- Transactions stay an entry list: a month may hold several, and the reports add them up.
-
+-- Transactions are an entry list: a month may hold several for the same account, and the
+-- reports add them up. Each has its own TransactionId, so a correction (api.AccountTransaction_Update)
+-- or deletion changes only the one transaction it names. System versioning keeps every
+-- corrected or deleted version in dbo.AccountTransactionsHistory with the time it applied.
+-- ValidFrom and ValidTo are HIDDEN, so they appear only when named.
 CREATE TABLE dbo.AccountTransactions
 (
     TransactionId BIGINT IDENTITY(1, 1) NOT NULL,
@@ -71,6 +74,9 @@ CREATE TABLE dbo.AccountTransactions
     AccountNumber VARCHAR(10)           NOT NULL,
     AccountPeriod DATE                  NOT NULL,
     ActualValue   DECIMAL(18, 2)        NOT NULL,
+    ValidFrom     DATETIME2(7) GENERATED ALWAYS AS ROW START HIDDEN NOT NULL,
+    ValidTo       DATETIME2(7) GENERATED ALWAYS AS ROW END HIDDEN NOT NULL,
+    PERIOD FOR SYSTEM_TIME (ValidFrom, ValidTo),
 
     CONSTRAINT PK_AccountTransactions PRIMARY KEY CLUSTERED (TransactionId),
     CONSTRAINT FK_AccountTransactions_Ships FOREIGN KEY (ShipCode) REFERENCES dbo.Ships (ShipCode),
@@ -78,7 +84,8 @@ CREATE TABLE dbo.AccountTransactions
         FOREIGN KEY (AccountNumber) REFERENCES dbo.ChartOfAccounts (AccountNumber),
     CONSTRAINT CK_AccountTransactions_AccountPeriod_FirstOfMonth CHECK (DAY(AccountPeriod) = 1),
     CONSTRAINT CK_AccountTransactions_ActualValue_NotNegative CHECK (ActualValue >= 0)
-);
+)
+WITH (SYSTEM_VERSIONING = ON (HISTORY_TABLE = dbo.AccountTransactionsHistory));
 GO
 
 CREATE INDEX IX_AccountTransactions_Ship_Period_Account

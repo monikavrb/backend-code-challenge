@@ -66,11 +66,19 @@ Every route except `/health` and Swagger needs an `X-Api-Key` header.
 | GET | `/api/v1/ships/{shipCode}/financial-reports/detail?period=2025-07` | 200 |
 | GET | `/api/v1/ships/{shipCode}/financial-reports/summary?period=2025-07` | 200 |
 | PUT | `/api/v1/ships/{shipCode}/budgets/{accountNumber}/{period}` with `{ "value": 1000 }` | 201, or 200 if it replaced the budget |
+| GET | `/api/v1/ships/{shipCode}/budgets?period=&accountNumber=&pageNumber=&pageSize=`, `.../budgets/{accountNumber}/{period}` | 200 |
+| DELETE | `/api/v1/ships/{shipCode}/budgets/{accountNumber}/{period}` | 204 |
+| POST | `/api/v1/ships/{shipCode}/account-transactions` with `{ "accountNumber": "7120000", "period": "2025-07", "value": 2500 }` | 201 |
+| GET | `/api/v1/ships/{shipCode}/account-transactions?period=&accountNumber=&pageNumber=&pageSize=`, `.../account-transactions/{transactionId}` | 200 |
+| PUT | `/api/v1/ships/{shipCode}/account-transactions/{transactionId}` with the same body as POST | 200 |
+| DELETE | `/api/v1/ships/{shipCode}/account-transactions/{transactionId}` | 204 |
 | GET | `/health` | 200 or 503 |
 
 Lists are paged (20 by default, 100 at most). Ship lists show every status unless `status=Active` or `status=Inactive` is given.
 
-A budget is set for one child account and month, for example `PUT /api/v1/ships/SHIP01/budgets/7120000/2025-07`. Sending it again replaces the value, and the old value is kept in the budget history. The value must be zero or more with at most two decimal places; more places are rejected, not rounded. Budgets can be set for inactive ships.
+A budget is set for one child account and month, for example `PUT /api/v1/ships/SHIP01/budgets/7120000/2025-07`. Sending it again replaces the value, and the old value is kept in the budget history. The value must be zero or more with at most two decimal places; more places are rejected, not rounded. A budget entered by mistake is removed with `DELETE`, which is not the same as setting it to 0: the report then shows no budget (`null`) instead of a budget of 0, and the deleted value stays in the history. Budgets can be set, listed and read for inactive ships, although those ships cannot be reported.
+
+Actuals are account transactions, and a month can hold several for the same account; the reports add them up. A wrong transaction is corrected with `PUT` (its account, period and value are replaced) or removed with `DELETE`. Either way only that transaction changes, and its previous version is kept in the transaction history. A transaction cannot be moved to another ship: delete it and post it again. Values follow the same rules as budgets, and inactive ships are accepted.
 
 Errors are [problem details](https://www.rfc-editor.org/rfc/rfc9457) with a `traceId`:
 
@@ -125,8 +133,9 @@ Ship codes, account numbers, user and ship names and account descriptions have o
 | `AccountPeriod` is a `DATE` limited to the first of a month | Fiscal ranges become simple comparisons and a month has one representation |
 | Amounts are `NOT NULL` and not negative | Missing data is the absence of a row, so there is one way to say "unknown" |
 | One budget per ship, account and month; transactions are entry lists | Setting a budget again replaces it, so a revised budget is never added to the original. A month's actual is the sum of its transactions |
-| Budget history is kept | `dbo.Budgets` is a system-versioned temporal table. Replaced values stay in `dbo.BudgetsHistory` with the time they applied, so the original budget can still be reported |
-| Postings to child accounts only, and accounts placed under parent accounts only, checked by the insert procedures | All writes go through the `api` procedures, so the tables need no extra type columns; see the [ERD](docs/ERD.md) |
+| Budget and transaction history is kept | `dbo.Budgets` and `dbo.AccountTransactions` are system-versioned temporal tables. Replaced, corrected and deleted rows stay in `dbo.BudgetsHistory` and `dbo.AccountTransactionsHistory` with the time they applied, so the original budget, or a figure as it stood when a report was sent, can still be found |
+| Transactions are corrected in place, not reversed | Actuals may not be negative, so a negative reversing entry is not possible. The history keeps the audit trail instead |
+| Postings to child accounts only, and accounts placed under parent accounts only, checked by the procedures that write them | All writes go through the `api` procedures, so the tables need no extra type columns; see the [ERD](docs/ERD.md) |
 
 Functions hold the reusable rules: age, crew status, fiscal year start, account roll-up and the report itself.
 
@@ -166,6 +175,7 @@ Six ships, 178 crew members and four ships with budgets and actuals. Values are 
 - Crew dates are relative to the day of seeding, so all four statuses appear. They do not move afterwards: people who are Onboard become Relief Due as time passes. Reseed by dropping the database and running the migrator again.
 - Ranks include promoted officers whose earlier contracts keep a lower rank, planned contracts at a higher rank, and two people without a contract.
 - Ships whose fiscal year starts before January 2024 have earlier periods too, so year-to-date is complete from January 2024.
+- Two transaction corrections show the history: a SHIP02 invoice keyed as 12,500.00 and corrected to 1,250.00, and a SHIP03 invoice posted twice with the copy deleted.
 
 ## Known limits
 
@@ -174,3 +184,6 @@ Six ships, 178 crew members and four ships with budgets and actuals. Values are 
 - HTTPS is expected to be provided by a reverse proxy or hosting platform.
 - `CurrentRankId` does not change by itself when a contract at a new rank begins; the promotion has to be recorded. No endpoint writes crew data yet.
 - The database does not prevent one person from having overlapping contracts on two ships.
+- There is no period lock: budgets and transactions of a closed month can still be changed. The history shows what changed and when.
+- The history records when a budget or transaction changed, not who changed it, because the API key does not identify a person.
+- Transactions carry no reference or description, so a mis-posted invoice is found by ship, month, account and amount.

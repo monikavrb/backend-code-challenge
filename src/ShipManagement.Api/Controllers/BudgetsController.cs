@@ -6,9 +6,35 @@ using ShipManagement.Core.Validation;
 
 namespace ShipManagement.Api.Controllers;
 
+/// <summary>
+/// A ship has one budget per child account and month. Inactive ships are accepted, so their
+/// budgets can be managed and read here even though the reports only cover active ships.
+/// </summary>
 [Route("api/v1/ships/{shipCode}/budgets")]
 public sealed class BudgetsController(BudgetService budgets) : ApiControllerBase
 {
+    /// <summary>Lists a ship's budgets, optionally only one period or account.</summary>
+    [HttpGet]
+    [ProducesResponseType<PagedResult<Budget>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
+    public async Task<ActionResult<PagedResult<Budget>>> List(
+        [ShipCode] string shipCode, [FromQuery] PostingListQuery query, CancellationToken cancellationToken) =>
+        Ok(await budgets.ListAsync(shipCode, query, cancellationToken));
+
+    /// <summary>Gets the budget for one account and month.</summary>
+    /// <response code="404">The ship does not exist, or no budget is set for this account and month.</response>
+    [HttpGet("{accountNumber}/{period}")]
+    [ProducesResponseType<Budget>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
+    public async Task<ActionResult<Budget>> Get(
+        [ShipCode] string shipCode,
+        [AccountNumber] string accountNumber,
+        [AccountPeriod] string period,
+        CancellationToken cancellationToken) =>
+        Ok(await budgets.GetAsync(shipCode, accountNumber, period, cancellationToken));
+
     /// <summary>Sets a ship's budget for one child account and month.</summary>
     /// <remarks>
     /// A month has one budget per account. Sending a new value replaces the current one, and
@@ -35,7 +61,31 @@ public sealed class BudgetsController(BudgetService budgets) : ApiControllerBase
     {
         var result = await budgets.SetAsync(shipCode, accountNumber, period, request, cancellationToken);
 
-        // No Location header: the URL of this request identifies the budget (RFC 9110, 15.3.2).
-        return result.Created ? StatusCode(StatusCodes.Status201Created, result.Budget) : Ok(result.Budget);
+        return result.Created
+            ? CreatedAtAction(
+                nameof(Get),
+                new { shipCode = result.Budget.ShipCode, accountNumber = result.Budget.AccountNumber, period = result.Budget.Period },
+                result.Budget)
+            : Ok(result.Budget);
+    }
+
+    /// <summary>Deletes the budget for one account and month.</summary>
+    /// <remarks>
+    /// The reports then show no budget (null) for that month, which is not the same as a budget
+    /// of 0. The deleted value is kept in the budget history.
+    /// </remarks>
+    /// <response code="404">The ship does not exist, or no budget is set for this account and month.</response>
+    [HttpDelete("{accountNumber}/{period}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
+    public async Task<IActionResult> Delete(
+        [ShipCode] string shipCode,
+        [AccountNumber] string accountNumber,
+        [AccountPeriod] string period,
+        CancellationToken cancellationToken)
+    {
+        await budgets.DeleteAsync(shipCode, accountNumber, period, cancellationToken);
+        return NoContent();
     }
 }

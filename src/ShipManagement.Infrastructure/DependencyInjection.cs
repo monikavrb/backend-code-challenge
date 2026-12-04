@@ -19,6 +19,7 @@ public static class DependencyInjection
         services.AddScoped<IUserShipRepository, UserShipRepository>();
         services.AddScoped<ICrewRepository, CrewRepository>();
         services.AddScoped<IBudgetRepository, BudgetRepository>();
+        services.AddScoped<IAccountTransactionRepository, AccountTransactionRepository>();
         services.AddScoped<IFinancialReportRepository, FinancialReportRepository>();
         return services;
     }

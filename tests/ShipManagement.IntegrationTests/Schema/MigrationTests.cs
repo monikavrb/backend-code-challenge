@@ -23,7 +23,7 @@ public class MigrationTests(MigrationTests.OwnDatabase database) : IClassFixture
 
         database.Migrate();
 
-        Assert.Equal(12, before.Count);
+        Assert.Equal(13, before.Count);
         Assert.DoesNotContain(before, table => table.EndsWith(":0"));
         Assert.Equal(before, await database.QueryAsync<string>(RowCounts));
     }

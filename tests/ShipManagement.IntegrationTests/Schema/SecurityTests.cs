@@ -29,7 +29,20 @@ public class SecurityTests(DatabaseFixture database) : IAsyncLifetime
     [InlineData("EXEC api.User_Create N'Role test', 5;")]
     [InlineData("EXEC api.Role_List;")]
     [InlineData("DECLARE @created BIT; EXEC api.Budget_Set 'SHIP01', '7120000', '2025-01-01', 100, @created OUTPUT;")]
+    [InlineData("EXEC api.Budget_Get 'SHIP01', '7120000', '2025-01-01';")]
+    [InlineData("DECLARE @n INT; EXEC api.Budget_List @ShipCode = 'SHIP01', @TotalCount = @n OUTPUT;")]
+    [InlineData("EXEC api.Budget_Delete 'SHIP01', '7120000', '2025-01-01';")]
     [InlineData("EXEC api.AccountTransaction_Create 'SHIP01', '7120000', '2025-01-01', 100;")]
+    [InlineData("DECLARE @n INT; EXEC api.AccountTransaction_List @ShipCode = 'SHIP01', @TotalCount = @n OUTPUT;")]
+    [InlineData(
+        """
+        DECLARE @created TABLE (TransactionId BIGINT, ShipCode VARCHAR(10), AccountNumber VARCHAR(10), AccountPeriod DATE, ActualValue DECIMAL(18, 2));
+        INSERT INTO @created EXEC api.AccountTransaction_Create 'SHIP01', '7120000', '2025-01-01', 100;
+        DECLARE @id BIGINT = (SELECT TransactionId FROM @created);
+        EXEC api.AccountTransaction_GetById 'SHIP01', @id;
+        EXEC api.AccountTransaction_Update 'SHIP01', @id, '7135000', '2025-02-01', 90;
+        EXEC api.AccountTransaction_Delete 'SHIP01', @id;
+        """)]
     [InlineData("EXEC api.ChartOfAccount_Create '7170000', N'Security test', 'Child', '7100000';")]
     public async Task Api_procedures_can_be_executed(string sql) => await RunAsAppAsync(sql);
 
@@ -41,6 +54,7 @@ public class SecurityTests(DatabaseFixture database) : IAsyncLifetime
     [InlineData("SELECT TOP (1) 1 FROM dbo.Budgets;")]
     [InlineData("SELECT TOP (1) 1 FROM dbo.BudgetsHistory;")]
     [InlineData("SELECT TOP (1) 1 FROM dbo.AccountTransactions;")]
+    [InlineData("SELECT TOP (1) 1 FROM dbo.AccountTransactionsHistory;")]
     [InlineData("INSERT INTO dbo.Roles (RoleId, RoleName) VALUES (200, N'Intruder');")]
     [InlineData("UPDATE dbo.Ships SET Status = 'Inactive';")]
     [InlineData("DELETE FROM dbo.UserShips;")]

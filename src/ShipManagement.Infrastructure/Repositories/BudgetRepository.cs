@@ -23,16 +23,42 @@ public sealed class BudgetRepository(StoredProcedureExecutor database) : IBudget
 
         var row = await database.QuerySingleAsync<BudgetRow>("api.Budget_Set", parameters, cancellationToken);
 
-        var budget = new Budget
-        {
-            ShipCode = row.ShipCode,
-            AccountNumber = row.AccountNumber,
-            Period = AccountPeriod.ToText(row.AccountPeriod),
-            Value = row.BudgetValue,
-        };
-
-        return new BudgetSetResult(budget, parameters.Get<bool>("Created"));
+        return new BudgetSetResult(ToModel(row), parameters.Get<bool>("Created"));
     }
+
+    public async Task<Budget> GetAsync(
+        string shipCode, string accountNumber, DateOnly period, CancellationToken cancellationToken) =>
+        ToModel(await database.QuerySingleAsync<BudgetRow>(
+            "api.Budget_Get",
+            new { ShipCode = shipCode, AccountNumber = accountNumber, AccountPeriod = period },
+            cancellationToken));
+
+    public async Task<PagedResult<Budget>> ListAsync(
+        string shipCode, DateOnly? period, string? accountNumber, PageRequest page, CancellationToken cancellationToken)
+    {
+        var rows = await database.QueryPageAsync<BudgetRow>(
+            "api.Budget_List",
+            new { ShipCode = shipCode, AccountPeriod = period, AccountNumber = accountNumber },
+            page,
+            cancellationToken);
+
+        return new PagedResult<Budget>(
+            [.. rows.Items.Select(ToModel)], rows.PageNumber, rows.PageSize, rows.TotalCount);
+    }
+
+    public Task DeleteAsync(string shipCode, string accountNumber, DateOnly period, CancellationToken cancellationToken) =>
+        database.ExecuteAsync(
+            "api.Budget_Delete",
+            new { ShipCode = shipCode, AccountNumber = accountNumber, AccountPeriod = period },
+            cancellationToken);
+
+    private static Budget ToModel(BudgetRow row) => new()
+    {
+        ShipCode = row.ShipCode,
+        AccountNumber = row.AccountNumber,
+        Period = AccountPeriod.ToText(row.AccountPeriod),
+        Value = row.BudgetValue,
+    };
 
     private sealed class BudgetRow
     {

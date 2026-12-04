@@ -87,3 +87,44 @@ public sealed class SetBudgetRequest
     [Amount]
     public decimal? Value { get; init; }
 }
+
+/// <summary>A new transaction, or every value of a corrected one.</summary>
+public sealed class AccountTransactionRequest
+{
+    /// <summary>A child account, for example 7120000.</summary>
+    [Required]
+    [AccountNumber]
+    public string? AccountNumber { get; init; }
+
+    /// <summary>Accounting period as yyyy-MM.</summary>
+    [Required]
+    [AccountPeriod]
+    public string? Period { get; init; }
+
+    /// <summary>Actual amount: zero or more, with at most two decimal places.</summary>
+    [Required]
+    [Amount]
+    public decimal? Value { get; init; }
+
+    public AccountTransactionInput ToInput() =>
+        new(AccountNumber!, AccountPeriod.Parse(Period!), Value!.Value);
+}
+
+/// <summary>Filters for listing budgets or account transactions. Both are optional.</summary>
+public sealed class PostingListQuery : PageQuery
+{
+    /// <summary>Only this accounting period, yyyy-MM.</summary>
+    [AccountPeriod]
+    public string? Period { get; init; }
+
+    /// <summary>Only this account.</summary>
+    [AccountNumber]
+    public string? AccountNumber { get; init; }
+
+    /// <summary>The period as the first day of its month, or null when no period is given.</summary>
+    /// <remarks>
+    /// A method, not a property: model validation reads every property, and this one would
+    /// throw on an invalid period before the validation error could be reported.
+    /// </remarks>
+    public DateOnly? ToPeriodStart() => Period is null ? null : AccountPeriod.Parse(Period);
+}

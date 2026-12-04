@@ -24,13 +24,92 @@ BEGIN
 END;
 GO
 
--- Creates or replaces the one budget a ship has for an account and month. A replaced
--- value is kept in dbo.BudgetsHistory by system versioning. Setting the value it
--- already has changes nothing and adds no history. @Created is 1 when the budget is new.
+-- Budgets: a ship has one budget per account and month. Replaced and deleted values are
+-- kept in dbo.BudgetsHistory by system versioning. Deleting a budget is not the same as
+-- setting it to 0: a deleted budget is missing, which the reports show as NULL.
 --
--- Inactive ships are accepted: entering budgets is managing data, not an operational query.
+-- Inactive ships are accepted: budgets are managed data, and listing them is how a budget
+-- of an inactive ship is read, since the reports only cover active ships.
 -- @ShipCode and @AccountNumber are one character wider than their columns; see
 -- dbo.usp_ValidateShipCode and dbo.usp_ValidateAccountNumber.
+
+CREATE OR ALTER PROCEDURE api.Budget_Get
+    @ShipCode      VARCHAR(11),
+    @AccountNumber VARCHAR(11),
+    @AccountPeriod DATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    EXEC dbo.usp_ValidateShipCode @ShipCode;
+    EXEC dbo.usp_ValidateAccountNumber @AccountNumber;
+    EXEC dbo.usp_ValidateAccountPeriod @AccountPeriod;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Ships WHERE ShipCode = @ShipCode)
+        THROW 50404, 'Ship was not found.', 1;
+
+    IF NOT EXISTS
+    (
+        SELECT 1
+        FROM dbo.Budgets
+        WHERE ShipCode = @ShipCode
+          AND AccountPeriod = @AccountPeriod
+          AND AccountNumber = @AccountNumber
+    )
+        THROW 50404, 'Budget was not found.', 1;
+
+    SELECT ShipCode, AccountNumber, AccountPeriod, BudgetValue
+    FROM dbo.Budgets
+    WHERE ShipCode = @ShipCode
+      AND AccountPeriod = @AccountPeriod
+      AND AccountNumber = @AccountNumber;
+END;
+GO
+
+-- @AccountPeriod and @AccountNumber are optional filters; NULL leaves them out.
+CREATE OR ALTER PROCEDURE api.Budget_List
+    @ShipCode      VARCHAR(11),
+    @AccountPeriod DATE = NULL,
+    @AccountNumber VARCHAR(11) = NULL,
+    @PageNumber    INT = 1,
+    @PageSize      INT = 20,
+    @TotalCount    INT OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    EXEC dbo.usp_ValidatePaging @PageNumber, @PageSize;
+    EXEC dbo.usp_ValidateShipCode @ShipCode;
+
+    IF @AccountPeriod IS NOT NULL
+        EXEC dbo.usp_ValidateAccountPeriod @AccountPeriod;
+
+    IF @AccountNumber IS NOT NULL
+        EXEC dbo.usp_ValidateAccountNumber @AccountNumber;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Ships WHERE ShipCode = @ShipCode)
+        THROW 50404, 'Ship was not found.', 1;
+
+    SELECT @TotalCount = COUNT(*)
+    FROM dbo.Budgets
+    WHERE ShipCode = @ShipCode
+      AND (@AccountPeriod IS NULL OR AccountPeriod = @AccountPeriod)
+      AND (@AccountNumber IS NULL OR AccountNumber = @AccountNumber);
+
+    SELECT ShipCode, AccountNumber, AccountPeriod, BudgetValue
+    FROM dbo.Budgets
+    WHERE ShipCode = @ShipCode
+      AND (@AccountPeriod IS NULL OR AccountPeriod = @AccountPeriod)
+      AND (@AccountNumber IS NULL OR AccountNumber = @AccountNumber)
+    ORDER BY AccountPeriod, AccountNumber
+    OFFSET (CONVERT(BIGINT, @PageNumber) - 1) * @PageSize ROWS
+    FETCH NEXT @PageSize ROWS ONLY
+    OPTION (RECOMPILE);
+END;
+GO
+
+-- Creates or replaces the budget. Setting the value it already has changes nothing and
+-- adds no history. @Created is 1 when the budget is new.
 CREATE OR ALTER PROCEDURE api.Budget_Set
     @ShipCode      VARCHAR(11),
     @AccountNumber VARCHAR(11),
@@ -49,8 +128,7 @@ BEGIN
 
     -- Checked here rather than left to the constraints: a NULL value would match no
     -- row in the UPDATE below and be ignored without an error.
-    IF @AccountPeriod IS NULL OR DAY(@AccountPeriod) <> 1
-        THROW 50400, 'Accounting period must be the first day of a month.', 1;
+    EXEC dbo.usp_ValidateAccountPeriod @AccountPeriod;
 
     IF @BudgetValue IS NULL OR @BudgetValue < 0
         THROW 50400, 'Budget value must be zero or more.', 1;
@@ -90,16 +168,141 @@ BEGIN
 
     COMMIT TRANSACTION;
 
-    SELECT ShipCode, AccountNumber, AccountPeriod, BudgetValue
-    FROM dbo.Budgets
-    WHERE ShipCode = @ShipCode
-      AND AccountPeriod = @AccountPeriod
-      AND AccountNumber = @AccountNumber;
+    EXEC api.Budget_Get @ShipCode = @ShipCode, @AccountNumber = @AccountNumber, @AccountPeriod = @AccountPeriod;
 END;
 GO
 
+-- Removes the budget, so the reports show it as missing (NULL) rather than 0. The deleted
+-- value stays in dbo.BudgetsHistory.
+CREATE OR ALTER PROCEDURE api.Budget_Delete
+    @ShipCode      VARCHAR(11),
+    @AccountNumber VARCHAR(11),
+    @AccountPeriod DATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    EXEC dbo.usp_ValidateShipCode @ShipCode;
+    EXEC dbo.usp_ValidateAccountNumber @AccountNumber;
+    EXEC dbo.usp_ValidateAccountPeriod @AccountPeriod;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Ships WHERE ShipCode = @ShipCode)
+        THROW 50404, 'Ship was not found.', 1;
+
+    DELETE FROM dbo.Budgets
+    WHERE ShipCode = @ShipCode
+      AND AccountPeriod = @AccountPeriod
+      AND AccountNumber = @AccountNumber;
+
+    IF @@ROWCOUNT = 0
+        THROW 50404, 'Budget was not found.', 1;
+END;
+GO
+
+-- Account transactions (actuals) are an entry list: a month may hold several for the same
+-- account. Each is addressed by its TransactionId together with its ship, so a transaction
+-- of another ship is reported as not found rather than revealed. A correction or deletion
+-- changes only that one transaction; system versioning keeps the previous version in
+-- dbo.AccountTransactionsHistory. Inactive ships are accepted, as for budgets.
+--
 -- @ShipCode and @AccountNumber are one character wider than their columns; see
 -- dbo.usp_ValidateShipCode and dbo.usp_ValidateAccountNumber.
+
+-- Checks shared by creating and correcting a transaction.
+CREATE OR ALTER PROCEDURE dbo.usp_ValidateAccountTransaction
+    @ShipCode      VARCHAR(11),
+    @AccountNumber VARCHAR(11),
+    @AccountPeriod DATE,
+    @ActualValue   DECIMAL(18, 2)
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    EXEC dbo.usp_ValidateShipCode @ShipCode;
+    EXEC dbo.usp_ValidateAccountNumber @AccountNumber;
+    EXEC dbo.usp_ValidateAccountPeriod @AccountPeriod;
+
+    IF @ActualValue IS NULL OR @ActualValue < 0
+        THROW 50400, 'Actual value must be zero or more.', 1;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Ships WHERE ShipCode = @ShipCode)
+        THROW 50404, 'Ship was not found.', 1;
+
+    EXEC dbo.usp_EnsureChildAccount @AccountNumber;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE api.AccountTransaction_GetById
+    @ShipCode      VARCHAR(11),
+    @TransactionId BIGINT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    EXEC dbo.usp_ValidateShipCode @ShipCode;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Ships WHERE ShipCode = @ShipCode)
+        THROW 50404, 'Ship was not found.', 1;
+
+    IF NOT EXISTS
+    (
+        SELECT 1
+        FROM dbo.AccountTransactions
+        WHERE TransactionId = @TransactionId
+          AND ShipCode = @ShipCode
+    )
+        THROW 50404, 'Transaction was not found.', 1;
+
+    SELECT TransactionId, ShipCode, AccountNumber, AccountPeriod, ActualValue
+    FROM dbo.AccountTransactions
+    WHERE TransactionId = @TransactionId
+      AND ShipCode = @ShipCode;
+END;
+GO
+
+-- @AccountPeriod and @AccountNumber are optional filters; NULL leaves them out.
+CREATE OR ALTER PROCEDURE api.AccountTransaction_List
+    @ShipCode      VARCHAR(11),
+    @AccountPeriod DATE = NULL,
+    @AccountNumber VARCHAR(11) = NULL,
+    @PageNumber    INT = 1,
+    @PageSize      INT = 20,
+    @TotalCount    INT OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    EXEC dbo.usp_ValidatePaging @PageNumber, @PageSize;
+    EXEC dbo.usp_ValidateShipCode @ShipCode;
+
+    IF @AccountPeriod IS NOT NULL
+        EXEC dbo.usp_ValidateAccountPeriod @AccountPeriod;
+
+    IF @AccountNumber IS NOT NULL
+        EXEC dbo.usp_ValidateAccountNumber @AccountNumber;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Ships WHERE ShipCode = @ShipCode)
+        THROW 50404, 'Ship was not found.', 1;
+
+    SELECT @TotalCount = COUNT(*)
+    FROM dbo.AccountTransactions
+    WHERE ShipCode = @ShipCode
+      AND (@AccountPeriod IS NULL OR AccountPeriod = @AccountPeriod)
+      AND (@AccountNumber IS NULL OR AccountNumber = @AccountNumber);
+
+    SELECT TransactionId, ShipCode, AccountNumber, AccountPeriod, ActualValue
+    FROM dbo.AccountTransactions
+    WHERE ShipCode = @ShipCode
+      AND (@AccountPeriod IS NULL OR AccountPeriod = @AccountPeriod)
+      AND (@AccountNumber IS NULL OR AccountNumber = @AccountNumber)
+    ORDER BY AccountPeriod, AccountNumber, TransactionId
+    OFFSET (CONVERT(BIGINT, @PageNumber) - 1) * @PageSize ROWS
+    FETCH NEXT @PageSize ROWS ONLY
+    OPTION (RECOMPILE);
+END;
+GO
+
 CREATE OR ALTER PROCEDURE api.AccountTransaction_Create
     @ShipCode      VARCHAR(11),
     @AccountNumber VARCHAR(11),
@@ -110,25 +313,81 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
+    EXEC dbo.usp_ValidateAccountTransaction @ShipCode, @AccountNumber, @AccountPeriod, @ActualValue;
+
+    -- The ship code is taken from dbo.Ships, so 'ship01' is stored as 'SHIP01'.
+    INSERT INTO dbo.AccountTransactions (ShipCode, AccountNumber, AccountPeriod, ActualValue)
+    SELECT ship.ShipCode, @AccountNumber, @AccountPeriod, @ActualValue
+    FROM dbo.Ships AS ship
+    WHERE ship.ShipCode = @ShipCode;
+
+    DECLARE @TransactionId BIGINT = CONVERT(BIGINT, SCOPE_IDENTITY());
+
+    EXEC api.AccountTransaction_GetById @ShipCode = @ShipCode, @TransactionId = @TransactionId;
+END;
+GO
+
+-- Replaces the account, period and value of one transaction. The ship cannot change: to
+-- move a transaction to another ship, delete it and create it there. Sending the values it
+-- already has changes nothing and adds no history.
+CREATE OR ALTER PROCEDURE api.AccountTransaction_Update
+    @ShipCode      VARCHAR(11),
+    @TransactionId BIGINT,
+    @AccountNumber VARCHAR(11),
+    @AccountPeriod DATE,
+    @ActualValue   DECIMAL(18, 2)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    EXEC dbo.usp_ValidateAccountTransaction @ShipCode, @AccountNumber, @AccountPeriod, @ActualValue;
+
+    BEGIN TRANSACTION;
+
+    -- The lock keeps the row from being deleted between this check and the update.
+    IF NOT EXISTS
+    (
+        SELECT 1
+        FROM dbo.AccountTransactions WITH (UPDLOCK, HOLDLOCK)
+        WHERE TransactionId = @TransactionId
+          AND ShipCode = @ShipCode
+    )
+        THROW 50404, 'Transaction was not found.', 1;
+
+    UPDATE dbo.AccountTransactions
+    SET AccountNumber = @AccountNumber,
+        AccountPeriod = @AccountPeriod,
+        ActualValue = @ActualValue
+    WHERE TransactionId = @TransactionId
+      AND ShipCode = @ShipCode
+      AND (AccountNumber <> @AccountNumber OR AccountPeriod <> @AccountPeriod OR ActualValue <> @ActualValue);
+
+    COMMIT TRANSACTION;
+
+    EXEC api.AccountTransaction_GetById @ShipCode = @ShipCode, @TransactionId = @TransactionId;
+END;
+GO
+
+-- The deleted transaction stays in dbo.AccountTransactionsHistory.
+CREATE OR ALTER PROCEDURE api.AccountTransaction_Delete
+    @ShipCode      VARCHAR(11),
+    @TransactionId BIGINT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
     EXEC dbo.usp_ValidateShipCode @ShipCode;
-    EXEC dbo.usp_ValidateAccountNumber @AccountNumber;
 
     IF NOT EXISTS (SELECT 1 FROM dbo.Ships WHERE ShipCode = @ShipCode)
         THROW 50404, 'Ship was not found.', 1;
 
-    EXEC dbo.usp_EnsureChildAccount @AccountNumber;
+    DELETE FROM dbo.AccountTransactions
+    WHERE TransactionId = @TransactionId
+      AND ShipCode = @ShipCode;
 
-    BEGIN TRY
-        INSERT INTO dbo.AccountTransactions (ShipCode, AccountNumber, AccountPeriod, ActualValue)
-        OUTPUT inserted.TransactionId, inserted.ShipCode, inserted.AccountNumber, inserted.AccountPeriod, inserted.ActualValue
-        VALUES (@ShipCode, @AccountNumber, @AccountPeriod, @ActualValue);
-    END TRY
-    BEGIN CATCH
-        -- NULL in a required column, or a period that is not the first of a month, or a negative value.
-        IF ERROR_NUMBER() IN (515, 547)
-            THROW 50400, 'Account period must be the first of a month and the value must be zero or more.', 1;
-
-        THROW;
-    END CATCH;
+    IF @@ROWCOUNT = 0
+        THROW 50404, 'Transaction was not found.', 1;
 END;
 GO

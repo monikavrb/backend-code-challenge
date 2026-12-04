@@ -172,5 +172,25 @@ VALUES
     ('SHIP01', '7120000', '20250901', 385),  ('SHIP01', '7120000', '20251001', 420),
     ('SHIP01', '7120000', '20251101', 395),  ('SHIP01', '7120000', '20251201', 400);
 
+-- Two corrections, so dbo.AccountTransactionsHistory holds examples:
+--  * SHIP02: a main engine invoice keyed as 12,500.00 instead of 1,250.00, then corrected.
+--  * SHIP03: an engine stores invoice posted twice, then the copy deleted.
+DECLARE @MisKeyed BIGINT, @Duplicate BIGINT;
+
+INSERT INTO dbo.AccountTransactions (ShipCode, AccountNumber, AccountPeriod, ActualValue)
+VALUES ('SHIP02', '7320000', '20250301', 12500.00);
+SET @MisKeyed = CONVERT(BIGINT, SCOPE_IDENTITY());
+
+UPDATE dbo.AccountTransactions SET ActualValue = 1250.00 WHERE TransactionId = @MisKeyed;
+
+INSERT INTO dbo.AccountTransactions (ShipCode, AccountNumber, AccountPeriod, ActualValue)
+VALUES ('SHIP03', '7420000', '20250501', 860.40);
+
+INSERT INTO dbo.AccountTransactions (ShipCode, AccountNumber, AccountPeriod, ActualValue)
+VALUES ('SHIP03', '7420000', '20250501', 860.40);
+SET @Duplicate = CONVERT(BIGINT, SCOPE_IDENTITY());
+
+DELETE FROM dbo.AccountTransactions WHERE TransactionId = @Duplicate;
+
 DROP TABLE #Grid, #Months;
 GO

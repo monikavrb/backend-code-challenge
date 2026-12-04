@@ -84,16 +84,22 @@ erDiagram
         varchar(10) AccountNumber FK "child account"
         date AccountPeriod "first day of the month"
         decimal(18_2) ActualValue "zero or more"
+        datetime2 ValidFrom "hidden, system time"
+        datetime2 ValidTo "hidden, system time"
     }
 ```
 
 `decimal(18_2)` stands for `DECIMAL(18, 2)`; Mermaid does not allow a comma in a type name.
 
-Two account-type rules are checked by the `api` insert procedures, not by the tables:
+Two account-type rules are checked by the `api` procedures that write, not by the tables:
 
 - `ParentAccountNumber` can only reference an account whose type is `Parent`, so a child never has children. Checked by `api.ChartOfAccount_Create`.
-- `Budgets` and `AccountTransactions` can only be posted to an account whose type is `Child`. Checked by `api.Budget_Set` and `api.AccountTransaction_Create`.
+- `Budgets` and `AccountTransactions` can only be posted to an account whose type is `Child`. Checked by `api.Budget_Set`, `api.AccountTransaction_Create` and `api.AccountTransaction_Update`.
 
 The foreign keys only check that the referenced account exists. That is enough because the application can only write through the `api` procedures. Direct SQL against the tables, such as the sample data scripts, is not checked.
 
-A ship has one budget per account and month, so the primary key is the ship, period and account. `api.Budget_Set` creates the budget or replaces its value. `Budgets` is a system-versioned temporal table: SQL Server copies every replaced or deleted row to `dbo.BudgetsHistory`, with the same columns, and `ValidFrom`/`ValidTo` record when each value applied. The history table is not drawn above. `AccountTransactions` stays an entry list, because a month can have several transactions.
+A ship has one budget per account and month, so the primary key is the ship, period and account. `api.Budget_Set` creates the budget or replaces its value, and `api.Budget_Delete` removes it, so the reports show it as missing (NULL) rather than 0.
+
+`AccountTransactions` is an entry list: a month can hold several transactions for the same account, each with its own `TransactionId`, and the reports add them up. `api.AccountTransaction_Update` corrects the account, period and value of one transaction and `api.AccountTransaction_Delete` removes one; the others in the month are not touched.
+
+Both tables are system-versioned temporal tables. SQL Server copies every replaced, corrected or deleted row to `dbo.BudgetsHistory` or `dbo.AccountTransactionsHistory`, with the same columns. `ValidFrom` and `ValidTo` are filled in by SQL Server and record, in UTC, when each version applied. They are `HIDDEN`, so `SELECT *` and the API do not return them. The history tables are not drawn above.

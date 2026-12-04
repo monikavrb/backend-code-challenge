@@ -157,9 +157,14 @@ public class DatabaseFixture : IAsyncLifetime
         return parameters.Get<bool>("Created");
     }
 
-    public Task AddActualAsync(string shipCode, string account, string period, decimal value) =>
-        ExecuteAsync(
-            "INSERT INTO dbo.AccountTransactions (ShipCode, AccountNumber, AccountPeriod, ActualValue) VALUES (@shipCode, @account, @period, @value);",
+    /// <returns>The new transaction's id.</returns>
+    public Task<long> AddActualAsync(string shipCode, string account, string period, decimal value) =>
+        ScalarAsync<long>(
+            """
+            INSERT INTO dbo.AccountTransactions (ShipCode, AccountNumber, AccountPeriod, ActualValue)
+            OUTPUT inserted.TransactionId
+            VALUES (@shipCode, @account, @period, @value);
+            """,
             new { shipCode, account, period = period + "-01", value });
 
     private static string BuildConnectionString(string database)

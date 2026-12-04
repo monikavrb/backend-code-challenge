@@ -159,4 +159,22 @@ public class SampleDataTests(DatabaseFixture database)
         Assert.Equal([0m, 300m, 700m], await database.QueryAsync<decimal>(
             "SELECT ActualValue FROM dbo.AccountTransactions WHERE ShipCode = 'SHIP01' AND AccountNumber = '7135000' AND AccountPeriod = '2025-01-01' ORDER BY ActualValue;"));
     }
+
+    [Fact]
+    public async Task Sample_transaction_corrections_are_in_the_history()
+    {
+        // A mis-keyed amount that was corrected: the old value is in the history, the new one is current.
+        var corrected = await database.QueryAsync<(long TransactionId, decimal ActualValue)>(
+            "SELECT TransactionId, ActualValue FROM dbo.AccountTransactionsHistory WHERE ShipCode = 'SHIP02' AND AccountNumber = '7320000';");
+        var (correctedId, oldValue) = Assert.Single(corrected);
+        Assert.Equal(12500m, oldValue);
+        Assert.Equal(1250m, await database.ScalarAsync<decimal>(
+            "SELECT ActualValue FROM dbo.AccountTransactions WHERE TransactionId = @correctedId;", new { correctedId }));
+
+        // A duplicate that was deleted: only in the history.
+        var deletedId = Assert.Single(await database.QueryAsync<long>(
+            "SELECT TransactionId FROM dbo.AccountTransactionsHistory WHERE ShipCode = 'SHIP03' AND AccountNumber = '7420000';"));
+        Assert.Equal(0, await database.ScalarAsync<int>(
+            "SELECT COUNT(*) FROM dbo.AccountTransactions WHERE TransactionId = @deletedId;", new { deletedId }));
+    }
 }

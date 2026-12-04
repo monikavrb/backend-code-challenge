@@ -154,7 +154,8 @@ public sealed class ApiEndToEndTests : IDisposable
         var repeated = await _client.PutAsJsonAsync(budget, new { value = 800.25m }, Token);
 
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
-        Assert.Null(created.Headers.Location);
+        Assert.EndsWith($"/api/v1/ships/{ship}/budgets/7120000/2025-07", created.Headers.Location?.ToString());
+        Assert.Null(replaced.Headers.Location);
         Assert.Equal(HttpStatusCode.OK, replaced.StatusCode);
         Assert.Equal(HttpStatusCode.OK, repeated.StatusCode);
 
@@ -173,6 +174,51 @@ public sealed class ApiEndToEndTests : IDisposable
             "SELECT COUNT(*) FROM dbo.BudgetsHistory WHERE ShipCode = @ship;", new { ship }));
     }
 
+    [Fact]
+    public async Task A_budget_can_be_read_listed_and_deleted()
+    {
+        var ship = await _database.AddShipAsync();
+        var budgets = $"/api/v1/ships/{ship}/budgets";
+        await _client.PutAsJsonAsync($"{budgets}/7120000/2025-07", new { value = 5000 }, Token);
+        await _client.PutAsJsonAsync($"{budgets}/7135000/2025-07", new { value = 0 }, Token);
+        await _database.AddActualAsync(ship, "7120000", "2025-07", 300);
+
+        var one = await _client.GetFromJsonAsync<JsonElement>($"{budgets}/7120000/2025-07", Token);
+        Assert.Equal(5000m, one.GetProperty("value").GetDecimal());
+
+        // The zero budget is listed, although the report leaves that account out.
+        var list = await _client.GetFromJsonAsync<JsonElement>($"{budgets}?period=2025-07", Token);
+        Assert.Equal(2, list.GetProperty("totalCount").GetInt32());
+        Assert.Equal(
+            [("7120000", 5000m), ("7135000", 0m)],
+            list.GetProperty("items").EnumerateArray().Select(item =>
+                (item.GetProperty("accountNumber").GetString(), item.GetProperty("value").GetDecimal())));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await _client.DeleteAsync($"{budgets}/7120000/2025-07", Token)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync($"{budgets}/7120000/2025-07", Token)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.DeleteAsync($"{budgets}/7120000/2025-07", Token)).StatusCode);
+
+        // The report now shows no budget, not a budget of 0.
+        var report = await _client.GetFromJsonAsync<JsonElement>(
+            $"/api/v1/ships/{ship}/financial-reports/detail?period=2025-07", Token);
+        var line = report.GetProperty("lines").EnumerateArray()
+            .Single(line => line.GetProperty("accountNumber").GetString() == "7120000");
+        Assert.Equal(JsonValueKind.Null, line.GetProperty("periodBudget").ValueKind);
+    }
+
+    [Fact]
+    public async Task Budgets_of_an_inactive_ship_can_be_read_although_it_cannot_be_reported()
+    {
+        var ship = await _database.AddShipAsync(status: "Inactive");
+        await _client.PutAsJsonAsync($"/api/v1/ships/{ship}/budgets/7120000/2025-07", new { value = 750 }, Token);
+
+        var budget = await _client.GetFromJsonAsync<JsonElement>($"/api/v1/ships/{ship}/budgets/7120000/2025-07", Token);
+        var report = await _client.GetAsync($"/api/v1/ships/{ship}/financial-reports/detail?period=2025-07", Token);
+
+        Assert.Equal(750m, budget.GetProperty("value").GetDecimal());
+        Assert.Equal(HttpStatusCode.Conflict, report.StatusCode);
+    }
+
     // None of these writes anything, so SHIP01's sample budgets are untouched.
     [Theory]
     [InlineData("/api/v1/ships/NOPE/budgets/7120000/2025-07", HttpStatusCode.NotFound, "Ship was not found.")]
@@ -182,6 +228,74 @@ public sealed class ApiEndToEndTests : IDisposable
         string path, HttpStatusCode expected, string detail)
     {
         var response = await _client.PutAsJsonAsync(path, new { value = 100 }, Token);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(Token);
+
+        Assert.Equal(expected, response.StatusCode);
+        Assert.Equal(detail, problem.GetProperty("detail").GetString());
+    }
+
+    [Fact]
+    public async Task A_transaction_can_be_posted_corrected_and_deleted()
+    {
+        var ship = await _database.AddShipAsync();
+        var transactions = $"/api/v1/ships/{ship}/account-transactions";
+
+        // Two invoices in the same month and account.
+        var first = await _client.PostAsJsonAsync(
+            transactions, new { accountNumber = "7120000", period = "2025-07", value = 2500 }, Token);
+        var second = await _client.PostAsJsonAsync(
+            transactions, new { accountNumber = "7120000", period = "2025-07", value = 800 }, Token);
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, second.StatusCode);
+
+        var created = await _client.GetFromJsonAsync<JsonElement>(first.Headers.Location, Token);
+        var firstId = created.GetProperty("transactionId").GetInt64();
+        Assert.Equal(ship, created.GetProperty("shipCode").GetString());
+        Assert.Equal("2025-07", created.GetProperty("period").GetString());
+        Assert.Equal(2500m, created.GetProperty("value").GetDecimal());
+
+        var july = await _client.GetFromJsonAsync<JsonElement>($"{transactions}?period=2025-07", Token);
+        Assert.Equal(2, july.GetProperty("totalCount").GetInt32());
+
+        // Correct the first; the second is untouched and the report adds both.
+        var corrected = await _client.PutAsJsonAsync(
+            $"{transactions}/{firstId}", new { accountNumber = "7120000", period = "2025-07", value = 2000 }, Token);
+        Assert.Equal(HttpStatusCode.OK, corrected.StatusCode);
+        Assert.Equal(2000m, (await corrected.Content.ReadFromJsonAsync<JsonElement>(Token)).GetProperty("value").GetDecimal());
+        Assert.Equal(2800m, await PeriodActualAsync(ship, "7120000"));
+
+        // Delete the second.
+        var secondId = (await second.Content.ReadFromJsonAsync<JsonElement>(Token)).GetProperty("transactionId").GetInt64();
+        Assert.Equal(HttpStatusCode.NoContent, (await _client.DeleteAsync($"{transactions}/{secondId}", Token)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync($"{transactions}/{secondId}", Token)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.DeleteAsync($"{transactions}/{secondId}", Token)).StatusCode);
+        Assert.Equal(2000m, await PeriodActualAsync(ship, "7120000"));
+    }
+
+    [Fact]
+    public async Task Another_ships_transaction_is_not_found_through_the_api()
+    {
+        var ship = await _database.AddShipAsync();
+        var other = await _database.AddShipAsync();
+        var id = await _database.AddActualAsync(ship, "7120000", "2025-07", 100);
+        var path = $"/api/v1/ships/{other}/account-transactions/{id}";
+        var body = new { accountNumber = "7120000", period = "2025-07", value = 1 };
+
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync(path, Token)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.PutAsJsonAsync(path, body, Token)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.DeleteAsync(path, Token)).StatusCode);
+        Assert.Equal(100m, await PeriodActualAsync(ship, "7120000"));
+    }
+
+    // None of these writes anything, so SHIP01's sample transactions are untouched.
+    [Theory]
+    [InlineData("/api/v1/ships/NOPE/account-transactions", "7120000", HttpStatusCode.NotFound, "Ship was not found.")]
+    [InlineData("/api/v1/ships/SHIP01/account-transactions", "1234567", HttpStatusCode.NotFound, "Account was not found.")]
+    [InlineData("/api/v1/ships/SHIP01/account-transactions", "7100000", HttpStatusCode.BadRequest, "Amounts can only be posted to child accounts.")]
+    public async Task Transactions_for_an_unknown_ship_or_account_or_a_parent_account_are_rejected(
+        string path, string account, HttpStatusCode expected, string detail)
+    {
+        var response = await _client.PostAsJsonAsync(path, new { accountNumber = account, period = "2025-07", value = 100 }, Token);
         var problem = await response.Content.ReadFromJsonAsync<JsonElement>(Token);
 
         Assert.Equal(expected, response.StatusCode);
@@ -199,6 +313,10 @@ public sealed class ApiEndToEndTests : IDisposable
     [InlineData("PUT", "/api/v1/users/999999/ships/SHIP01", HttpStatusCode.NotFound)]
     [InlineData("PUT", "/api/v1/users/1/ships/NOPE", HttpStatusCode.NotFound)]
     [InlineData("PUT", "/api/v1/users/2/ships/SHIP05", HttpStatusCode.Conflict)]
+    [InlineData("GET", "/api/v1/ships/NOPE/budgets", HttpStatusCode.NotFound)]
+    [InlineData("GET", "/api/v1/ships/NOPE/budgets/7120000/2025-07", HttpStatusCode.NotFound)]
+    [InlineData("GET", "/api/v1/ships/SHIP01/budgets/7120000/2030-01", HttpStatusCode.NotFound)]
+    [InlineData("DELETE", "/api/v1/ships/SHIP01/budgets/7120000/2030-01", HttpStatusCode.NotFound)]
     public async Task Errors_from_the_database_become_status_codes(string method, string path, HttpStatusCode expected)
     {
         var response = await _client.SendAsync(new HttpRequestMessage(new HttpMethod(method), path), Token);
@@ -352,6 +470,15 @@ public sealed class ApiEndToEndTests : IDisposable
         {
             await _database.ExecuteAsync("DROP TABLE IF EXISTS dbo.ApiInjectionCanary;");
         }
+    }
+
+    private async Task<decimal> PeriodActualAsync(string ship, string account)
+    {
+        var report = await _client.GetFromJsonAsync<JsonElement>(
+            $"/api/v1/ships/{ship}/financial-reports/detail?period=2025-07", Token);
+        var line = report.GetProperty("lines").EnumerateArray()
+            .Single(line => line.GetProperty("accountNumber").GetString() == account);
+        return line.GetProperty("periodActual").GetDecimal();
     }
 
     private async Task<List<string?>> ShipCodesAsync(string path)

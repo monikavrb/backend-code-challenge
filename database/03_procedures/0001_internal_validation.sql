@@ -74,6 +74,18 @@ BEGIN
 END;
 GO
 
+-- Accounting periods are stored as the first day of their month.
+CREATE OR ALTER PROCEDURE dbo.usp_ValidateAccountPeriod
+    @AccountPeriod DATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF @AccountPeriod IS NULL OR DAY(@AccountPeriod) <> 1
+        THROW 50400, 'Accounting period must be the first day of a month.', 1;
+END;
+GO
+
 -- Operational queries and reports only consider active ships.
 CREATE OR ALTER PROCEDURE dbo.usp_EnsureShipIsActive
     @ShipCode VARCHAR(10)

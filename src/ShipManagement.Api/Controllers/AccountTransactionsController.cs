@@ -1,0 +1,77 @@
+using Microsoft.AspNetCore.Mvc;
+using ShipManagement.Core.Models;
+using ShipManagement.Core.Requests;
+using ShipManagement.Core.Services;
+using ShipManagement.Core.Validation;
+
+namespace ShipManagement.Api.Controllers;
+
+/// <summary>
+/// Actual amounts. A month may hold several transactions for the same account, and the reports
+/// add them up. Each transaction is corrected or deleted on its own, by id. Inactive ships are accepted.
+/// </summary>
+[Route("api/v1/ships/{shipCode}/account-transactions")]
+public sealed class AccountTransactionsController(AccountTransactionService transactions) : ApiControllerBase
+{
+    /// <summary>Posts a transaction to a child account.</summary>
+    [HttpPost]
+    [ProducesResponseType<AccountTransaction>(StatusCodes.Status201Created, "application/json")]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
+    public async Task<ActionResult<AccountTransaction>> Create(
+        [ShipCode] string shipCode, AccountTransactionRequest request, CancellationToken cancellationToken)
+    {
+        var transaction = await transactions.CreateAsync(shipCode, request, cancellationToken);
+        return CreatedAtAction(
+            nameof(GetById),
+            new { shipCode = transaction.ShipCode, transactionId = transaction.TransactionId },
+            transaction);
+    }
+
+    /// <summary>Lists a ship's transactions, optionally only one period or account.</summary>
+    [HttpGet]
+    [ProducesResponseType<PagedResult<AccountTransaction>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
+    public async Task<ActionResult<PagedResult<AccountTransaction>>> List(
+        [ShipCode] string shipCode, [FromQuery] PostingListQuery query, CancellationToken cancellationToken) =>
+        Ok(await transactions.ListAsync(shipCode, query, cancellationToken));
+
+    /// <summary>Gets one transaction.</summary>
+    [HttpGet("{transactionId:long}")]
+    [ProducesResponseType<AccountTransaction>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
+    public async Task<ActionResult<AccountTransaction>> GetById(
+        [ShipCode] string shipCode, long transactionId, CancellationToken cancellationToken) =>
+        Ok(await transactions.GetByIdAsync(shipCode, transactionId, cancellationToken));
+
+    /// <summary>Corrects the account, period and value of one transaction.</summary>
+    /// <remarks>
+    /// Every value is replaced. The previous version is kept in the transaction history, and the
+    /// other transactions of the month are not changed. The ship cannot be changed: delete the
+    /// transaction and post it to the other ship.
+    /// </remarks>
+    [HttpPut("{transactionId:long}")]
+    [ProducesResponseType<AccountTransaction>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
+    public async Task<ActionResult<AccountTransaction>> Update(
+        [ShipCode] string shipCode,
+        long transactionId,
+        AccountTransactionRequest request,
+        CancellationToken cancellationToken) =>
+        Ok(await transactions.UpdateAsync(shipCode, transactionId, request, cancellationToken));
+
+    /// <summary>Deletes one transaction. It is kept in the transaction history.</summary>
+    [HttpDelete("{transactionId:long}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
+    public async Task<IActionResult> Delete(
+        [ShipCode] string shipCode, long transactionId, CancellationToken cancellationToken)
+    {
+        await transactions.DeleteAsync(shipCode, transactionId, cancellationToken);
+        return NoContent();
+    }
+}

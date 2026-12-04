@@ -27,6 +27,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
 
     public IBudgetRepository Budgets { get; } = Substitute.For<IBudgetRepository>();
 
+    public IAccountTransactionRepository Transactions { get; } = Substitute.For<IAccountTransactionRepository>();
+
     public HttpClient CreateAuthorisedClient()
     {
         var client = CreateClient();
@@ -49,6 +51,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
             services.AddSingleton(Crew);
             services.AddSingleton(Reports);
             services.AddSingleton(Budgets);
+            services.AddSingleton(Transactions);
         });
     }
 }

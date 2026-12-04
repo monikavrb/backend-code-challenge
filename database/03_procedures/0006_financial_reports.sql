@@ -12,9 +12,7 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
-    IF @AccountPeriod IS NULL OR DAY(@AccountPeriod) <> 1
-        THROW 50400, 'Accounting period must be the first day of a month.', 1;
-
+    EXEC dbo.usp_ValidateAccountPeriod @AccountPeriod;
     EXEC dbo.usp_EnsureShipIsActive @ShipCode;
 
     DECLARE @FiscalYearStart DATE =
