@@ -10,11 +10,15 @@ public sealed partial class FinancialReportService(
     IFinancialReportRepository reports,
     ILogger<FinancialReportService> logger)
 {
+    // The ReportType values in the log, which log searches filter on.
+    private const string DetailReport = "detail";
+    private const string SummaryReport = "summary";
+
     public async Task<FinancialReportResponse> GetDetailAsync(
         string shipCode, FinancialReportQuery query, CancellationToken cancellationToken)
     {
         var report = await reports.GetDetailAsync(shipCode, AccountPeriod.Parse(query.Period!), cancellationToken);
-        LogReportProduced("detail", report.ShipCode, report.Period, report.Lines.Count);
+        LogReportProduced(DetailReport, report.ShipCode, report.Period, report.Lines.Count);
         return report;
     }
 
@@ -22,7 +26,7 @@ public sealed partial class FinancialReportService(
         string shipCode, FinancialReportQuery query, CancellationToken cancellationToken)
     {
         var report = await reports.GetSummaryAsync(shipCode, AccountPeriod.Parse(query.Period!), cancellationToken);
-        LogReportProduced("summary", report.ShipCode, report.Period, report.Lines.Count);
+        LogReportProduced(SummaryReport, report.ShipCode, report.Period, report.Lines.Count);
         return report;
     }
 

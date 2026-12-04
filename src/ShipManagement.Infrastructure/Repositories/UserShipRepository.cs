@@ -12,21 +12,22 @@ public sealed class UserShipRepository(StoredProcedureExecutor database) : IUser
     public async Task<bool> AssignAsync(int userId, string shipCode, CancellationToken cancellationToken)
     {
         var parameters = new DynamicParameters(new { UserId = userId, ShipCode = shipCode });
-        parameters.Add("Created", dbType: DbType.Boolean, direction: ParameterDirection.Output);
+        parameters.Add(
+            StoredProcedures.Parameters.Created, dbType: DbType.Boolean, direction: ParameterDirection.Output);
 
-        await database.ExecuteAsync("api.UserShip_Assign", parameters, cancellationToken);
+        await database.ExecuteAsync(StoredProcedures.UserShip.Assign, parameters, cancellationToken);
 
-        return parameters.Get<bool>("Created");
+        return parameters.Get<bool>(StoredProcedures.Parameters.Created);
     }
 
     public Task UnassignAsync(int userId, string shipCode, CancellationToken cancellationToken) =>
         database.ExecuteAsync(
-            "api.UserShip_Unassign", new { UserId = userId, ShipCode = shipCode }, cancellationToken);
+            StoredProcedures.UserShip.Unassign, new { UserId = userId, ShipCode = shipCode }, cancellationToken);
 
     public Task<PagedResult<ShipResponse>> ListByUserAsync(
         int userId, ShipStatus? status, PageRequest page, CancellationToken cancellationToken) =>
         database.QueryPageAsync<ShipResponse>(
-            "api.UserShip_ListByUser",
+            StoredProcedures.UserShip.ListByUser,
             new { UserId = userId, Status = status?.ToString() },
             page,
             cancellationToken);

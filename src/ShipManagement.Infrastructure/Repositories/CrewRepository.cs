@@ -10,7 +10,7 @@ public sealed class CrewRepository(StoredProcedureExecutor database) : ICrewRepo
     public Task<PagedResult<CrewListItemResponse>> ListByShipAsync(
         string shipCode, CrewListFilter filter, PageRequest page, CancellationToken cancellationToken) =>
         database.QueryPageAsync<CrewListItemResponse>(
-            "api.Crew_ListByShip",
+            StoredProcedures.Crew.ListByShip,
             new
             {
                 ShipCode = shipCode,

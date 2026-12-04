@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Options;
+using ShipManagement.Api.ErrorHandling;
 
 namespace ShipManagement.Api.Authentication;
 
@@ -12,6 +13,9 @@ public static class ApiKeyDefaults
 {
     public const string Scheme = "ApiKey";
     public const string HeaderName = "X-Api-Key";
+
+    /// <summary>The name of the authenticated identity: every key holder is the same client.</summary>
+    public const string ClientName = "api-client";
 }
 
 public sealed class ApiKeySettings
@@ -43,7 +47,7 @@ public sealed class ApiKeyAuthenticationHandler(
             return Task.FromResult(AuthenticateResult.Fail("The API key is not valid."));
         }
 
-        var identity = new ClaimsIdentity([new Claim(ClaimTypes.Name, "api-client")], Scheme.Name);
+        var identity = new ClaimsIdentity([new Claim(ClaimTypes.Name, ApiKeyDefaults.ClientName)], Scheme.Name);
         var ticket = new AuthenticationTicket(new ClaimsPrincipal(identity), Scheme.Name);
 
         return Task.FromResult(AuthenticateResult.Success(ticket));
@@ -55,7 +59,7 @@ public sealed class ApiKeyAuthenticationHandler(
 
         await Results.Problem(
                 statusCode: StatusCodes.Status401Unauthorized,
-                title: "Unauthorized",
+                title: ProblemTitles.Unauthorized,
                 detail: $"A valid {ApiKeyDefaults.HeaderName} header is required.")
             .ExecuteAsync(Context);
     }

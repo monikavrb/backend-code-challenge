@@ -19,16 +19,17 @@ public sealed class BudgetRepository(StoredProcedureExecutor database) : IBudget
             AccountPeriod = key.Period,
             BudgetValue = value,
         });
-        parameters.Add("Created", dbType: DbType.Boolean, direction: ParameterDirection.Output);
+        parameters.Add(
+            StoredProcedures.Parameters.Created, dbType: DbType.Boolean, direction: ParameterDirection.Output);
 
-        var row = await database.QuerySingleAsync<BudgetRow>("api.Budget_Set", parameters, cancellationToken);
+        var row = await database.QuerySingleAsync<BudgetRow>(StoredProcedures.Budget.Set, parameters, cancellationToken);
 
-        return new BudgetSetResult(ToResponse(row), parameters.Get<bool>("Created"));
+        return new BudgetSetResult(ToResponse(row), parameters.Get<bool>(StoredProcedures.Parameters.Created));
     }
 
     public async Task<BudgetResponse> GetAsync(BudgetKey key, CancellationToken cancellationToken) =>
         ToResponse(await database.QuerySingleAsync<BudgetRow>(
-            "api.Budget_Get",
+            StoredProcedures.Budget.Get,
             new { key.ShipCode, key.AccountNumber, AccountPeriod = key.Period },
             cancellationToken));
 
@@ -36,7 +37,7 @@ public sealed class BudgetRepository(StoredProcedureExecutor database) : IBudget
         string shipCode, BudgetListFilter filter, PageRequest page, CancellationToken cancellationToken)
     {
         var rows = await database.QueryPageAsync<BudgetRow>(
-            "api.Budget_List",
+            StoredProcedures.Budget.List,
             new { ShipCode = shipCode, AccountPeriod = filter.Period, filter.AccountNumber },
             page,
             cancellationToken);
@@ -46,7 +47,7 @@ public sealed class BudgetRepository(StoredProcedureExecutor database) : IBudget
 
     public Task DeleteAsync(BudgetKey key, CancellationToken cancellationToken) =>
         database.ExecuteAsync(
-            "api.Budget_Delete",
+            StoredProcedures.Budget.Delete,
             new { key.ShipCode, key.AccountNumber, AccountPeriod = key.Period },
             cancellationToken);
 

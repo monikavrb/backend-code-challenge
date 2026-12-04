@@ -13,21 +13,27 @@ namespace ShipManagement.Api.Controllers;
 /// </remarks>
 public sealed class BudgetRoute
 {
+    /// <summary>The action route, below <see cref="ApiRoutes.Budgets"/>, which holds the ship code.</summary>
+    public const string Template = "{" + AccountNumberName + "}/{" + PeriodName + "}";
+
+    private const string AccountNumberName = "accountNumber";
+    private const string PeriodName = "period";
+
     /// <summary>Ship code, for example SHIP01.</summary>
-    [FromRoute(Name = "shipCode")]
-    [Display(Name = "shipCode")]
+    [FromRoute(Name = ApiRoutes.ShipCode)]
+    [Display(Name = ApiRoutes.ShipCode)]
     [ShipCode]
     public string? ShipCode { get; init; }
 
     /// <summary>A child account, for example 7120000.</summary>
-    [FromRoute(Name = "accountNumber")]
-    [Display(Name = "accountNumber")]
+    [FromRoute(Name = AccountNumberName)]
+    [Display(Name = AccountNumberName)]
     [AccountNumber]
     public string? AccountNumber { get; init; }
 
     /// <summary>Accounting period as yyyy-MM, for example 2025-07.</summary>
-    [FromRoute(Name = "period")]
-    [Display(Name = "period")]
+    [FromRoute(Name = PeriodName)]
+    [Display(Name = PeriodName)]
     [AccountPeriod]
     public string? Period { get; init; }
 

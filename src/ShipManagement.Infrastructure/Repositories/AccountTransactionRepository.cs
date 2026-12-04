@@ -11,7 +11,7 @@ public sealed class AccountTransactionRepository(StoredProcedureExecutor databas
     public async Task<AccountTransactionResponse> CreateAsync(
         string shipCode, AccountTransactionInput input, CancellationToken cancellationToken) =>
         ToResponse(await database.QuerySingleAsync<TransactionRow>(
-            "api.AccountTransaction_Create",
+            StoredProcedures.AccountTransaction.Create,
             new
             {
                 ShipCode = shipCode,
@@ -26,7 +26,7 @@ public sealed class AccountTransactionRepository(StoredProcedureExecutor databas
     public async Task<AccountTransactionResponse> GetByIdAsync(
         string shipCode, long transactionId, CancellationToken cancellationToken) =>
         ToResponse(await database.QuerySingleAsync<TransactionRow>(
-            "api.AccountTransaction_GetById",
+            StoredProcedures.AccountTransaction.GetById,
             new { ShipCode = shipCode, TransactionId = transactionId },
             cancellationToken));
 
@@ -34,7 +34,7 @@ public sealed class AccountTransactionRepository(StoredProcedureExecutor databas
         string shipCode, AccountTransactionListFilter filter, PageRequest page, CancellationToken cancellationToken)
     {
         var rows = await database.QueryPageAsync<TransactionRow>(
-            "api.AccountTransaction_List",
+            StoredProcedures.AccountTransaction.List,
             new { ShipCode = shipCode, AccountPeriod = filter.Period, filter.AccountNumber, filter.Reference },
             page,
             cancellationToken);
@@ -45,7 +45,7 @@ public sealed class AccountTransactionRepository(StoredProcedureExecutor databas
     public async Task<AccountTransactionResponse> UpdateAsync(
         string shipCode, long transactionId, AccountTransactionInput input, CancellationToken cancellationToken) =>
         ToResponse(await database.QuerySingleAsync<TransactionRow>(
-            "api.AccountTransaction_Update",
+            StoredProcedures.AccountTransaction.Update,
             new
             {
                 ShipCode = shipCode,
@@ -60,7 +60,7 @@ public sealed class AccountTransactionRepository(StoredProcedureExecutor databas
 
     public Task DeleteAsync(string shipCode, long transactionId, CancellationToken cancellationToken) =>
         database.ExecuteAsync(
-            "api.AccountTransaction_Delete",
+            StoredProcedures.AccountTransaction.Delete,
             new { ShipCode = shipCode, TransactionId = transactionId },
             cancellationToken);
 

@@ -7,5 +7,5 @@ namespace ShipManagement.Infrastructure.Repositories;
 public sealed class RoleRepository(StoredProcedureExecutor database) : IRoleRepository
 {
     public Task<IReadOnlyList<RoleResponse>> ListAsync(CancellationToken cancellationToken) =>
-        database.QueryListAsync<RoleResponse>("api.Role_List", parameters: null, cancellationToken);
+        database.QueryListAsync<RoleResponse>(StoredProcedures.Role.List, parameters: null, cancellationToken);
 }

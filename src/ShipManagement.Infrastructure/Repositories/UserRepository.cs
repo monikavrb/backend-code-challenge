@@ -9,11 +9,12 @@ public sealed class UserRepository(StoredProcedureExecutor database) : IUserRepo
 {
     public Task<UserResponse> CreateAsync(string fullName, int roleId, CancellationToken cancellationToken) =>
         database.QuerySingleAsync<UserResponse>(
-            "api.User_Create", new { FullName = fullName, RoleId = roleId }, cancellationToken);
+            StoredProcedures.User.Create, new { FullName = fullName, RoleId = roleId }, cancellationToken);
 
     public Task<UserResponse> GetByIdAsync(int userId, CancellationToken cancellationToken) =>
-        database.QuerySingleAsync<UserResponse>("api.User_GetById", new { UserId = userId }, cancellationToken);
+        database.QuerySingleAsync<UserResponse>(
+            StoredProcedures.User.GetById, new { UserId = userId }, cancellationToken);
 
     public Task<PagedResult<UserResponse>> ListAsync(PageRequest page, CancellationToken cancellationToken) =>
-        database.QueryPageAsync<UserResponse>("api.User_List", parameters: null, page, cancellationToken);
+        database.QueryPageAsync<UserResponse>(StoredProcedures.User.List, parameters: null, page, cancellationToken);
 }

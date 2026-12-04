@@ -12,6 +12,17 @@ namespace ShipManagement.DbMigrator;
 /// </summary>
 public static class DatabaseMigrator
 {
+    // The script folders under database/, embedded by their relative path.
+    private const string SchemaFolder = "01_schema";
+    private const string FunctionsFolder = "02_functions";
+    private const string ProceduresFolder = "03_procedures";
+    private const string SecurityFolder = "04_security";
+    private const string ReferenceDataFolder = "05_reference_data";
+    private const string SampleDataFolder = "06_sample_data";
+
+    // The embedded names use forward slashes on every platform; see the project file.
+    private const char PathSeparator = '/';
+
     private static readonly Assembly ScriptAssembly = typeof(DatabaseMigrator).Assembly;
 
     /// <summary>Creates the database if needed, then brings it up to date.</summary>
@@ -24,15 +35,15 @@ public static class DatabaseMigrator
 
         var builder = DeployChanges.To
             .SqlDatabase(connectionString)
-            .WithScriptsEmbeddedInAssembly(ScriptAssembly, InFolder("01_schema"), RunOnce(1))
-            .WithScriptsEmbeddedInAssembly(ScriptAssembly, InFolder("02_functions"), RunAlways(2))
-            .WithScriptsEmbeddedInAssembly(ScriptAssembly, InFolder("03_procedures"), RunAlways(3))
-            .WithScriptsEmbeddedInAssembly(ScriptAssembly, InFolder("04_security"), RunAlways(4))
-            .WithScriptsEmbeddedInAssembly(ScriptAssembly, InFolder("05_reference_data"), RunAlways(5));
+            .WithScriptsEmbeddedInAssembly(ScriptAssembly, InFolder(SchemaFolder), RunOnce(1))
+            .WithScriptsEmbeddedInAssembly(ScriptAssembly, InFolder(FunctionsFolder), RunAlways(2))
+            .WithScriptsEmbeddedInAssembly(ScriptAssembly, InFolder(ProceduresFolder), RunAlways(3))
+            .WithScriptsEmbeddedInAssembly(ScriptAssembly, InFolder(SecurityFolder), RunAlways(4))
+            .WithScriptsEmbeddedInAssembly(ScriptAssembly, InFolder(ReferenceDataFolder), RunAlways(5));
 
         if (includeSampleData)
         {
-            builder = builder.WithScriptsEmbeddedInAssembly(ScriptAssembly, InFolder("06_sample_data"), RunOnce(6));
+            builder = builder.WithScriptsEmbeddedInAssembly(ScriptAssembly, InFolder(SampleDataFolder), RunOnce(6));
         }
 
         var result = builder
@@ -51,7 +62,7 @@ public static class DatabaseMigrator
     }
 
     private static Func<string, bool> InFolder(string folder) =>
-        name => name.StartsWith(folder + "/", StringComparison.Ordinal);
+        name => name.StartsWith(folder + PathSeparator, StringComparison.Ordinal);
 
     private static SqlScriptOptions RunOnce(int group) =>
         new() { ScriptType = ScriptType.RunOnce, RunGroupOrder = group };

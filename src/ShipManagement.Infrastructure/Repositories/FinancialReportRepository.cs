@@ -9,11 +9,11 @@ public sealed class FinancialReportRepository(StoredProcedureExecutor database) 
 {
     public Task<FinancialReportResponse> GetDetailAsync(
         string shipCode, DateOnly period, CancellationToken cancellationToken) =>
-        GetAsync("api.FinancialReport_GetDetail", shipCode, period, cancellationToken);
+        GetAsync(StoredProcedures.FinancialReport.GetDetail, shipCode, period, cancellationToken);
 
     public Task<FinancialReportResponse> GetSummaryAsync(
         string shipCode, DateOnly period, CancellationToken cancellationToken) =>
-        GetAsync("api.FinancialReport_GetSummary", shipCode, period, cancellationToken);
+        GetAsync(StoredProcedures.FinancialReport.GetSummary, shipCode, period, cancellationToken);
 
     private async Task<FinancialReportResponse> GetAsync(
         string procedure, string shipCode, DateOnly period, CancellationToken cancellationToken)

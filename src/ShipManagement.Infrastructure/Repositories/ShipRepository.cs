@@ -9,7 +9,7 @@ public sealed class ShipRepository(StoredProcedureExecutor database) : IShipRepo
 {
     public Task<ShipResponse> CreateAsync(ShipInput ship, CancellationToken cancellationToken) =>
         database.QuerySingleAsync<ShipResponse>(
-            "api.Ship_Create",
+            StoredProcedures.Ship.Create,
             new
             {
                 ship.ShipCode,
@@ -20,10 +20,11 @@ public sealed class ShipRepository(StoredProcedureExecutor database) : IShipRepo
             cancellationToken);
 
     public Task<ShipResponse> GetByCodeAsync(string shipCode, CancellationToken cancellationToken) =>
-        database.QuerySingleAsync<ShipResponse>("api.Ship_GetByCode", new { ShipCode = shipCode }, cancellationToken);
+        database.QuerySingleAsync<ShipResponse>(
+            StoredProcedures.Ship.GetByCode, new { ShipCode = shipCode }, cancellationToken);
 
     public Task<PagedResult<ShipResponse>> ListAsync(
         ShipStatus? status, PageRequest page, CancellationToken cancellationToken) =>
         database.QueryPageAsync<ShipResponse>(
-            "api.Ship_List", new { Status = status?.ToString() }, page, cancellationToken);
+            StoredProcedures.Ship.List, new { Status = status?.ToString() }, page, cancellationToken);
 }

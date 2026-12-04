@@ -42,14 +42,14 @@ public sealed partial class ApiExceptionHandler(
 
     private static (int Status, string Title, string Detail) Describe(Exception exception) => exception switch
     {
-        InvalidInputException => (StatusCodes.Status400BadRequest, "Invalid request", exception.Message),
-        NotFoundException => (StatusCodes.Status404NotFound, "Not found", exception.Message),
-        ConflictException => (StatusCodes.Status409Conflict, "Conflict", exception.Message),
+        InvalidInputException => (StatusCodes.Status400BadRequest, ProblemTitles.InvalidRequest, exception.Message),
+        NotFoundException => (StatusCodes.Status404NotFound, ProblemTitles.NotFound, exception.Message),
+        ConflictException => (StatusCodes.Status409Conflict, ProblemTitles.Conflict, exception.Message),
         DatabaseUnavailableException =>
-            (StatusCodes.Status503ServiceUnavailable, "Service unavailable", exception.Message),
+            (StatusCodes.Status503ServiceUnavailable, ProblemTitles.ServiceUnavailable, exception.Message),
         BadHttpRequestException badRequest =>
-            (badRequest.StatusCode, "Invalid request", "The request could not be read."),
-        _ => (StatusCodes.Status500InternalServerError, "Server error", "An unexpected error occurred."),
+            (badRequest.StatusCode, ProblemTitles.InvalidRequest, "The request could not be read."),
+        _ => (StatusCodes.Status500InternalServerError, ProblemTitles.ServerError, "An unexpected error occurred."),
     };
 
     [LoggerMessage(Level = LogLevel.Error, Message = "{Method} {Path} failed")]

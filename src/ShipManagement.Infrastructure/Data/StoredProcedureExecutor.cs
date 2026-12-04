@@ -33,9 +33,10 @@ public sealed class StoredProcedureExecutor(SqlConnectionFactory connectionFacto
         string procedure, object? parameters, PageRequest page, CancellationToken cancellationToken)
     {
         var allParameters = new DynamicParameters(parameters);
-        allParameters.Add("PageNumber", page.PageNumber, DbType.Int32);
-        allParameters.Add("PageSize", page.PageSize, DbType.Int32);
-        allParameters.Add("TotalCount", dbType: DbType.Int32, direction: ParameterDirection.Output);
+        allParameters.Add(StoredProcedures.Parameters.PageNumber, page.PageNumber, DbType.Int32);
+        allParameters.Add(StoredProcedures.Parameters.PageSize, page.PageSize, DbType.Int32);
+        allParameters.Add(
+            StoredProcedures.Parameters.TotalCount, dbType: DbType.Int32, direction: ParameterDirection.Output);
 
         return RunAsync(
             async connection =>
@@ -46,7 +47,7 @@ public sealed class StoredProcedureExecutor(SqlConnectionFactory connectionFacto
                     Items = rows.AsList(),
                     PageNumber = page.PageNumber,
                     PageSize = page.PageSize,
-                    TotalCount = allParameters.Get<int>("TotalCount"),
+                    TotalCount = allParameters.Get<int>(StoredProcedures.Parameters.TotalCount),
                 };
             },
             cancellationToken);
