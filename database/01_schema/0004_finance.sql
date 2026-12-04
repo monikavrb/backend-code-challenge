@@ -67,6 +67,10 @@ GO
 -- or deletion changes only the one transaction it names. System versioning keeps every
 -- corrected or deleted version in dbo.AccountTransactionsHistory with the time it applied.
 -- ValidFrom and ValidTo are HIDDEN, so they appear only when named.
+--
+-- Reference (for example an invoice number) and Description are optional and are how a
+-- mis-posted transaction is found. A reference is not unique: one invoice may be split
+-- over several accounts. Blank text is stored as NULL, never as an empty string.
 CREATE TABLE dbo.AccountTransactions
 (
     TransactionId BIGINT IDENTITY(1, 1) NOT NULL,
@@ -74,6 +78,8 @@ CREATE TABLE dbo.AccountTransactions
     AccountNumber VARCHAR(10)           NOT NULL,
     AccountPeriod DATE                  NOT NULL,
     ActualValue   DECIMAL(18, 2)        NOT NULL,
+    Reference     NVARCHAR(50)          NULL,
+    Description   NVARCHAR(200)         NULL,
     ValidFrom     DATETIME2(7) GENERATED ALWAYS AS ROW START HIDDEN NOT NULL,
     ValidTo       DATETIME2(7) GENERATED ALWAYS AS ROW END HIDDEN NOT NULL,
     PERIOD FOR SYSTEM_TIME (ValidFrom, ValidTo),
@@ -83,9 +89,17 @@ CREATE TABLE dbo.AccountTransactions
     CONSTRAINT FK_AccountTransactions_ChartOfAccounts
         FOREIGN KEY (AccountNumber) REFERENCES dbo.ChartOfAccounts (AccountNumber),
     CONSTRAINT CK_AccountTransactions_AccountPeriod_FirstOfMonth CHECK (DAY(AccountPeriod) = 1),
-    CONSTRAINT CK_AccountTransactions_ActualValue_NotNegative CHECK (ActualValue >= 0)
+    CONSTRAINT CK_AccountTransactions_ActualValue_NotNegative CHECK (ActualValue >= 0),
+    CONSTRAINT CK_AccountTransactions_Reference_NotBlank CHECK (Reference IS NULL OR LEN(TRIM(Reference)) > 0),
+    CONSTRAINT CK_AccountTransactions_Description_NotBlank CHECK (Description IS NULL OR LEN(TRIM(Description)) > 0)
 )
 WITH (SYSTEM_VERSIONING = ON (HISTORY_TABLE = dbo.AccountTransactionsHistory));
+GO
+
+-- Finding a ship's transactions by reference.
+CREATE INDEX IX_AccountTransactions_Ship_Reference
+    ON dbo.AccountTransactions (ShipCode, Reference)
+    WHERE Reference IS NOT NULL;
 GO
 
 CREATE INDEX IX_AccountTransactions_Ship_Period_Account

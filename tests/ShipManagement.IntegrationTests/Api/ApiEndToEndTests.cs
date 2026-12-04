@@ -282,6 +282,28 @@ public sealed class ApiEndToEndTests : IDisposable
     }
 
     [Fact]
+    public async Task Transactions_can_be_found_by_reference()
+    {
+        var ship = await _database.AddShipAsync();
+        var transactions = $"/api/v1/ships/{ship}/account-transactions";
+        await _client.PostAsJsonAsync(
+            transactions,
+            new { accountNumber = "7120000", period = "2025-07", value = 600, reference = "INV-7", description = "Awards part" },
+            Token);
+        await _client.PostAsJsonAsync(
+            transactions, new { accountNumber = "7135000", period = "2025-07", value = 400, reference = "INV-7" }, Token);
+        await _client.PostAsJsonAsync(transactions, new { accountNumber = "7120000", period = "2025-07", value = 50 }, Token);
+
+        var page = await _client.GetFromJsonAsync<JsonElement>($"{transactions}?reference=inv-7", Token);
+
+        Assert.Equal(2, page.GetProperty("totalCount").GetInt32());
+        var first = page.GetProperty("items")[0];
+        Assert.Equal("INV-7", first.GetProperty("reference").GetString());
+        Assert.Equal("Awards part", first.GetProperty("description").GetString());
+        Assert.Equal(JsonValueKind.Null, page.GetProperty("items")[1].GetProperty("description").ValueKind);
+    }
+
+    [Fact]
     public async Task Another_ships_transaction_is_not_found_through_the_api()
     {
         var ship = await _database.AddShipAsync();

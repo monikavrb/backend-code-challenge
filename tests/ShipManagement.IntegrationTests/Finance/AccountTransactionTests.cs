@@ -145,6 +145,76 @@ public class AccountTransactionTests(DatabaseFixture database)
     }
 
     [Fact]
+    public async Task Reference_and_description_are_trimmed_and_blank_means_none()
+    {
+        var ship = await database.AddShipAsync();
+
+        var described = await CreateAsync(ship, Awards, "2025-07-01", 1, " INV-2025-0713 ", " Crew award July ");
+        var blank = await CreateAsync(ship, Awards, "2025-07-01", 2, "   ", "");
+
+        Assert.Equal(("INV-2025-0713", "Crew award July"), (described.Reference, described.Description));
+        Assert.Equal((null, null), (blank.Reference, blank.Description));
+    }
+
+    // One invoice split over two accounts, and another invoice: the filter finds both parts,
+    // whatever the letter case of the search.
+    [Fact]
+    public async Task Every_part_of_an_invoice_is_found_by_its_reference()
+    {
+        var ship = await database.AddShipAsync();
+        var award = await CreateAsync(ship, Awards, "2025-07-01", 600, "INV-7");
+        var scholarship = await CreateAsync(ship, Scholarships, "2025-07-01", 400, "INV-7");
+        await CreateAsync(ship, Awards, "2025-07-01", 900, "INV-8");
+        await CreateAsync(ship, Awards, "2025-07-01", 50);
+
+        var found = await ListAsync(ship, reference: " inv-7 ");
+
+        Assert.Equal([award.TransactionId, scholarship.TransactionId], found.Select(row => row.TransactionId));
+        Assert.Equal(4, (await ListAsync(ship, reference: "")).Count);
+    }
+
+    [Fact]
+    public async Task A_correction_replaces_the_reference_and_leaving_it_out_clears_it()
+    {
+        var ship = await database.AddShipAsync();
+        var transaction = await CreateAsync(ship, Awards, "2025-07-01", 100, "INV-1", "First");
+
+        var renamed = await UpdateAsync(ship, transaction.TransactionId, Awards, "2025-07-01", 100, "INV-2", "First");
+        var cleared = await UpdateAsync(ship, transaction.TransactionId, Awards, "2025-07-01", 100);
+
+        Assert.Equal("INV-2", renamed.Reference);
+        Assert.Equal((null, null), (cleared.Reference, cleared.Description));
+        Assert.Equal(
+            ["INV-1", "INV-2"],
+            await database.QueryAsync<string>(
+                "SELECT Reference FROM dbo.AccountTransactionsHistory WHERE TransactionId = @id ORDER BY ValidFrom;",
+                new { id = transaction.TransactionId }));
+    }
+
+    [Fact]
+    public async Task A_correction_of_letter_case_only_is_saved()
+    {
+        var ship = await database.AddShipAsync();
+        var transaction = await CreateAsync(ship, Awards, "2025-07-01", 100, "inv-1");
+
+        var corrected = await UpdateAsync(ship, transaction.TransactionId, Awards, "2025-07-01", 100, "INV-1");
+
+        Assert.Equal("INV-1", corrected.Reference);
+        Assert.Equal([100m], await HistoryValuesAsync(transaction.TransactionId));
+    }
+
+    [Fact]
+    public async Task An_unchanged_correction_with_reference_and_description_adds_no_history()
+    {
+        var ship = await database.AddShipAsync();
+        var transaction = await CreateAsync(ship, Awards, "2025-07-01", 100, "INV-1", "Crew award");
+
+        await UpdateAsync(ship, transaction.TransactionId, Awards, "2025-07-01", 100, " INV-1 ", "Crew award");
+
+        Assert.Empty(await HistoryValuesAsync(transaction.TransactionId));
+    }
+
+    [Fact]
     public async Task Create_stores_the_ship_code_as_registered()
     {
         var ship = await database.AddShipAsync();
@@ -155,21 +225,24 @@ public class AccountTransactionTests(DatabaseFixture database)
             (transaction.ShipCode, transaction.AccountNumber, transaction.AccountPeriod, transaction.ActualValue));
     }
 
-    private async Task<Row> CreateAsync(string ship, string account, string period, decimal value) =>
+    private async Task<Row> CreateAsync(
+        string ship, string account, string period, decimal value, string? reference = null, string? description = null) =>
         Assert.Single(await database.QueryAsync<Row>(
-            "EXEC api.AccountTransaction_Create @ship, @account, @period, @value;",
-            new { ship, account, period, value }));
+            "EXEC api.AccountTransaction_Create @ship, @account, @period, @value, @reference, @description;",
+            new { ship, account, period, value, reference, description }));
 
-    private async Task<Row> UpdateAsync(string ship, long id, string account, string period, decimal value) =>
+    private async Task<Row> UpdateAsync(
+        string ship, long id, string account, string period, decimal value, string? reference = null, string? description = null) =>
         Assert.Single(await database.QueryAsync<Row>(
-            "EXEC api.AccountTransaction_Update @ship, @id, @account, @period, @value;",
-            new { ship, id, account, period, value }));
+            "EXEC api.AccountTransaction_Update @ship, @id, @account, @period, @value, @reference, @description;",
+            new { ship, id, account, period, value, reference, description }));
 
-    private async Task<IReadOnlyList<Row>> ListAsync(string ship, string? period = null, string? account = null)
+    private async Task<IReadOnlyList<Row>> ListAsync(
+        string ship, string? period = null, string? account = null, string? reference = null)
     {
         var parameters = new DynamicParameters(new
         {
-            ShipCode = ship, AccountPeriod = period, AccountNumber = account, PageNumber = 1, PageSize = 100,
+            ShipCode = ship, AccountPeriod = period, AccountNumber = account, Reference = reference, PageNumber = 1, PageSize = 100,
         });
         parameters.Add("TotalCount", dbType: DbType.Int32, direction: ParameterDirection.Output);
 
@@ -205,5 +278,9 @@ public class AccountTransactionTests(DatabaseFixture database)
         public required DateTime AccountPeriod { get; init; }
 
         public required decimal ActualValue { get; init; }
+
+        public string? Reference { get; init; }
+
+        public string? Description { get; init; }
     }
 }

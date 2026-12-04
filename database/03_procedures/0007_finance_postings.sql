@@ -207,14 +207,20 @@ GO
 -- dbo.AccountTransactionsHistory. Inactive ships are accepted, as for budgets.
 --
 -- @ShipCode and @AccountNumber are one character wider than their columns; see
--- dbo.usp_ValidateShipCode and dbo.usp_ValidateAccountNumber.
+-- dbo.usp_ValidateShipCode and dbo.usp_ValidateAccountNumber. @Reference and @Description
+-- also have one character to spare, so text that is too long is rejected instead of being
+-- cut short.
 
--- Checks shared by creating and correcting a transaction.
+-- Checks shared by creating and correcting a transaction. @Reference and @Description are
+-- optional: they are measured before they are trimmed (see api.User_Create), then trimmed,
+-- and blank text becomes NULL.
 CREATE OR ALTER PROCEDURE dbo.usp_ValidateAccountTransaction
     @ShipCode      VARCHAR(11),
     @AccountNumber VARCHAR(11),
     @AccountPeriod DATE,
-    @ActualValue   DECIMAL(18, 2)
+    @ActualValue   DECIMAL(18, 2),
+    @Reference     NVARCHAR(51)  OUTPUT,
+    @Description   NVARCHAR(201) OUTPUT
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -225,6 +231,15 @@ BEGIN
 
     IF @ActualValue IS NULL OR @ActualValue < 0
         THROW 50400, 'Actual value must be zero or more.', 1;
+
+    IF LEN(@Reference) > 50
+        THROW 50400, 'Reference must be 50 characters or fewer.', 1;
+
+    IF LEN(@Description) > 200
+        THROW 50400, 'Description must be 200 characters or fewer.', 1;
+
+    SET @Reference = NULLIF(TRIM(@Reference), N'');
+    SET @Description = NULLIF(TRIM(@Description), N'');
 
     IF NOT EXISTS (SELECT 1 FROM dbo.Ships WHERE ShipCode = @ShipCode)
         THROW 50404, 'Ship was not found.', 1;
@@ -254,18 +269,21 @@ BEGIN
     )
         THROW 50404, 'Transaction was not found.', 1;
 
-    SELECT TransactionId, ShipCode, AccountNumber, AccountPeriod, ActualValue
+    SELECT TransactionId, ShipCode, AccountNumber, AccountPeriod, ActualValue, Reference, Description
     FROM dbo.AccountTransactions
     WHERE TransactionId = @TransactionId
       AND ShipCode = @ShipCode;
 END;
 GO
 
--- @AccountPeriod and @AccountNumber are optional filters; NULL leaves them out.
+-- @AccountPeriod, @AccountNumber and @Reference are optional filters; NULL or blank leaves
+-- them out. The reference matches exactly, ignoring case as the database collation does,
+-- so every part of an invoice split over several accounts is listed.
 CREATE OR ALTER PROCEDURE api.AccountTransaction_List
     @ShipCode      VARCHAR(11),
     @AccountPeriod DATE = NULL,
     @AccountNumber VARCHAR(11) = NULL,
+    @Reference     NVARCHAR(51) = NULL,
     @PageNumber    INT = 1,
     @PageSize      INT = 20,
     @TotalCount    INT OUTPUT
@@ -282,6 +300,11 @@ BEGIN
     IF @AccountNumber IS NOT NULL
         EXEC dbo.usp_ValidateAccountNumber @AccountNumber;
 
+    IF LEN(@Reference) > 50
+        THROW 50400, 'Reference must be 50 characters or fewer.', 1;
+
+    SET @Reference = NULLIF(TRIM(@Reference), N'');
+
     IF NOT EXISTS (SELECT 1 FROM dbo.Ships WHERE ShipCode = @ShipCode)
         THROW 50404, 'Ship was not found.', 1;
 
@@ -289,13 +312,15 @@ BEGIN
     FROM dbo.AccountTransactions
     WHERE ShipCode = @ShipCode
       AND (@AccountPeriod IS NULL OR AccountPeriod = @AccountPeriod)
-      AND (@AccountNumber IS NULL OR AccountNumber = @AccountNumber);
+      AND (@AccountNumber IS NULL OR AccountNumber = @AccountNumber)
+      AND (@Reference IS NULL OR Reference = @Reference);
 
-    SELECT TransactionId, ShipCode, AccountNumber, AccountPeriod, ActualValue
+    SELECT TransactionId, ShipCode, AccountNumber, AccountPeriod, ActualValue, Reference, Description
     FROM dbo.AccountTransactions
     WHERE ShipCode = @ShipCode
       AND (@AccountPeriod IS NULL OR AccountPeriod = @AccountPeriod)
       AND (@AccountNumber IS NULL OR AccountNumber = @AccountNumber)
+      AND (@Reference IS NULL OR Reference = @Reference)
     ORDER BY AccountPeriod, AccountNumber, TransactionId
     OFFSET (CONVERT(BIGINT, @PageNumber) - 1) * @PageSize ROWS
     FETCH NEXT @PageSize ROWS ONLY
@@ -307,17 +332,20 @@ CREATE OR ALTER PROCEDURE api.AccountTransaction_Create
     @ShipCode      VARCHAR(11),
     @AccountNumber VARCHAR(11),
     @AccountPeriod DATE,
-    @ActualValue   DECIMAL(18, 2)
+    @ActualValue   DECIMAL(18, 2),
+    @Reference     NVARCHAR(51)  = NULL,
+    @Description   NVARCHAR(201) = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    EXEC dbo.usp_ValidateAccountTransaction @ShipCode, @AccountNumber, @AccountPeriod, @ActualValue;
+    EXEC dbo.usp_ValidateAccountTransaction
+        @ShipCode, @AccountNumber, @AccountPeriod, @ActualValue, @Reference OUTPUT, @Description OUTPUT;
 
     -- The ship code is taken from dbo.Ships, so 'ship01' is stored as 'SHIP01'.
-    INSERT INTO dbo.AccountTransactions (ShipCode, AccountNumber, AccountPeriod, ActualValue)
-    SELECT ship.ShipCode, @AccountNumber, @AccountPeriod, @ActualValue
+    INSERT INTO dbo.AccountTransactions (ShipCode, AccountNumber, AccountPeriod, ActualValue, Reference, Description)
+    SELECT ship.ShipCode, @AccountNumber, @AccountPeriod, @ActualValue, @Reference, @Description
     FROM dbo.Ships AS ship
     WHERE ship.ShipCode = @ShipCode;
 
@@ -327,21 +355,25 @@ BEGIN
 END;
 GO
 
--- Replaces the account, period and value of one transaction. The ship cannot change: to
--- move a transaction to another ship, delete it and create it there. Sending the values it
+-- Replaces the account, period, value, reference and description of one transaction, so a
+-- reference or description that is not sent is cleared. The ship cannot change: to move a
+-- transaction to another ship, delete it and create it there. Sending the values it
 -- already has changes nothing and adds no history.
 CREATE OR ALTER PROCEDURE api.AccountTransaction_Update
     @ShipCode      VARCHAR(11),
     @TransactionId BIGINT,
     @AccountNumber VARCHAR(11),
     @AccountPeriod DATE,
-    @ActualValue   DECIMAL(18, 2)
+    @ActualValue   DECIMAL(18, 2),
+    @Reference     NVARCHAR(51)  = NULL,
+    @Description   NVARCHAR(201) = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    EXEC dbo.usp_ValidateAccountTransaction @ShipCode, @AccountNumber, @AccountPeriod, @ActualValue;
+    EXEC dbo.usp_ValidateAccountTransaction
+        @ShipCode, @AccountNumber, @AccountPeriod, @ActualValue, @Reference OUTPUT, @Description OUTPUT;
 
     BEGIN TRANSACTION;
 
@@ -355,13 +387,33 @@ BEGIN
     )
         THROW 50404, 'Transaction was not found.', 1;
 
-    UPDATE dbo.AccountTransactions
+    -- EXCEPT compares NULLs as equal, so clearing or setting a reference counts as a change.
+    -- The text is compared in a binary collation, so a correction of letter case is saved.
+    UPDATE existing
     SET AccountNumber = @AccountNumber,
         AccountPeriod = @AccountPeriod,
-        ActualValue = @ActualValue
-    WHERE TransactionId = @TransactionId
-      AND ShipCode = @ShipCode
-      AND (AccountNumber <> @AccountNumber OR AccountPeriod <> @AccountPeriod OR ActualValue <> @ActualValue);
+        ActualValue = @ActualValue,
+        Reference = @Reference,
+        Description = @Description
+    FROM dbo.AccountTransactions AS existing
+    WHERE existing.TransactionId = @TransactionId
+      AND existing.ShipCode = @ShipCode
+      AND EXISTS
+      (
+          SELECT
+              existing.AccountNumber,
+              existing.AccountPeriod,
+              existing.ActualValue,
+              existing.Reference COLLATE Latin1_General_BIN2,
+              existing.Description COLLATE Latin1_General_BIN2
+          EXCEPT
+          SELECT
+              @AccountNumber,
+              @AccountPeriod,
+              @ActualValue,
+              @Reference COLLATE Latin1_General_BIN2,
+              @Description COLLATE Latin1_General_BIN2
+      );
 
     COMMIT TRANSACTION;
 

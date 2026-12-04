@@ -84,6 +84,8 @@ erDiagram
         varchar(10) AccountNumber FK "child account"
         date AccountPeriod "first day of the month"
         decimal(18_2) ActualValue "zero or more"
+        nvarchar(50) Reference "nullable, for example an invoice number"
+        nvarchar(200) Description "nullable"
         datetime2 ValidFrom "hidden, system time"
         datetime2 ValidTo "hidden, system time"
     }
@@ -100,6 +102,6 @@ The foreign keys only check that the referenced account exists. That is enough b
 
 A ship has one budget per account and month, so the primary key is the ship, period and account. `api.Budget_Set` creates the budget or replaces its value, and `api.Budget_Delete` removes it, so the reports show it as missing (NULL) rather than 0.
 
-`AccountTransactions` is an entry list: a month can hold several transactions for the same account, each with its own `TransactionId`, and the reports add them up. `api.AccountTransaction_Update` corrects the account, period and value of one transaction and `api.AccountTransaction_Delete` removes one; the others in the month are not touched.
+`AccountTransactions` is an entry list: a month can hold several transactions for the same account, each with its own `TransactionId`, and the reports add them up. `api.AccountTransaction_Update` corrects the account, period, value, reference and description of one transaction and `api.AccountTransaction_Delete` removes one; the others in the month are not touched. `Reference` and `Description` are optional and never blank (a CHECK constraint); a reference is not unique, since one invoice can be split over several accounts. A filtered index on ship and reference serves the list's reference filter.
 
 Both tables are system-versioned temporal tables. SQL Server copies every replaced, corrected or deleted row to `dbo.BudgetsHistory` or `dbo.AccountTransactionsHistory`, with the same columns. `ValidFrom` and `ValidTo` are filled in by SQL Server and record, in UTC, when each version applied. They are `HIDDEN`, so `SELECT *` and the API do not return them. The history tables are not drawn above.

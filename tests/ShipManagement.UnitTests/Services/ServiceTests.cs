@@ -141,13 +141,38 @@ public class ServiceTests
 
         await service.CreateAsync("SHIP01", request, Token);
         await service.UpdateAsync("SHIP01", 42, request, Token);
-        await service.ListAsync("SHIP01", new PostingListQuery { Period = "2025-07", AccountNumber = "7120000" }, Token);
-        await service.ListAsync("SHIP01", new PostingListQuery(), Token);
+        await service.ListAsync("SHIP01", new AccountTransactionListQuery { Period = "2025-07", AccountNumber = "7120000" }, Token);
+        await service.ListAsync("SHIP01", new AccountTransactionListQuery(), Token);
 
         await transactions.Received(1).CreateAsync("SHIP01", input, Token);
         await transactions.Received(1).UpdateAsync("SHIP01", 42, input, Token);
-        await transactions.Received(1).ListAsync("SHIP01", new DateOnly(2025, 7, 1), "7120000", new PageRequest(1, 20), Token);
-        await transactions.Received(1).ListAsync("SHIP01", null, null, new PageRequest(1, 20), Token);
+        await transactions.Received(1).ListAsync("SHIP01", new DateOnly(2025, 7, 1), "7120000", null, new PageRequest(1, 20), Token);
+        await transactions.Received(1).ListAsync("SHIP01", null, null, null, new PageRequest(1, 20), Token);
+    }
+
+    [Theory]
+    [InlineData(" INV-1 ", " Crew award ", "INV-1", "Crew award")]
+    [InlineData("", "   ", null, null)]
+    [InlineData(null, null, null, null)]
+    public async Task Transaction_reference_and_description_are_trimmed_and_blank_means_none(
+        string? reference, string? description, string? expectedReference, string? expectedDescription)
+    {
+        var transactions = Substitute.For<IAccountTransactionRepository>();
+        var service = new AccountTransactionService(transactions, NullLogger<AccountTransactionService>.Instance);
+        var input = new AccountTransactionInput("7120000", new DateOnly(2025, 7, 1), 1m, expectedReference, expectedDescription);
+        transactions.CreateAsync("SHIP01", input, Token).Returns(TestData.Transaction());
+
+        await service.CreateAsync(
+            "SHIP01",
+            new AccountTransactionRequest
+            {
+                AccountNumber = "7120000", Period = "2025-07", Value = 1m, Reference = reference, Description = description,
+            },
+            Token);
+        await service.ListAsync("SHIP01", new AccountTransactionListQuery { Reference = reference }, Token);
+
+        await transactions.Received(1).CreateAsync("SHIP01", input, Token);
+        await transactions.Received(1).ListAsync("SHIP01", null, null, expectedReference, new PageRequest(1, 20), Token);
     }
 
     [Fact]

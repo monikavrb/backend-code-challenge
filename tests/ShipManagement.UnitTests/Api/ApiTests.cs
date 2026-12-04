@@ -386,6 +386,12 @@ public sealed class ApiTests : IDisposable
 
     private const string Transactions = "/api/v1/ships/SHIP01/account-transactions";
 
+    // One character more than the reference (50) and description (200) allow.
+    private const string Text51 = "123456789012345678901234567890123456789012345678901";
+    private const string Text201 =
+        "12345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890" +
+        "1234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901";
+
     [Fact]
     public async Task Posting_a_transaction_returns_201_with_its_location()
     {
@@ -405,14 +411,34 @@ public sealed class ApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Posting_a_transaction_passes_its_reference_and_description()
+    {
+        _factory.Transactions.CreateAsync(
+                "SHIP01",
+                new AccountTransactionInput("7120000", new DateOnly(2025, 7, 1), 2500m, "INV-2025-0713", "Crew award July"),
+                Arg.Any<CancellationToken>())
+            .Returns(TestData.Transaction(42, reference: "INV-2025-0713", description: "Crew award July"));
+
+        var response = await _client.PostAsync(
+            Transactions,
+            Json("""{"accountNumber":"7120000","period":"2025-07","value":2500,"reference":" INV-2025-0713 ","description":"Crew award July"}"""),
+            Token);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var transaction = await response.Content.ReadFromJsonAsync<JsonElement>(Token);
+        Assert.Equal("INV-2025-0713", transaction.GetProperty("reference").GetString());
+        Assert.Equal("Crew award July", transaction.GetProperty("description").GetString());
+    }
+
+    [Fact]
     public async Task Transaction_list_binds_every_option()
     {
         _factory.Transactions.ListAsync(
-                "SHIP01", new DateOnly(2025, 7, 1), "7120000", new PageRequest(2, 5), Arg.Any<CancellationToken>())
+                "SHIP01", new DateOnly(2025, 7, 1), "7120000", "INV-1", new PageRequest(2, 5), Arg.Any<CancellationToken>())
             .Returns(TestData.Page(TestData.Transaction()));
 
         var page = await _client.GetFromJsonAsync<JsonElement>(
-            $"{Transactions}?period=2025-07&accountNumber=7120000&pageNumber=2&pageSize=5", Token);
+            $"{Transactions}?period=2025-07&accountNumber=7120000&reference=INV-1&pageNumber=2&pageSize=5", Token);
 
         Assert.Single(page.GetProperty("items").EnumerateArray());
     }
@@ -420,7 +446,7 @@ public sealed class ApiTests : IDisposable
     [Fact]
     public async Task Transaction_list_filters_are_optional()
     {
-        _factory.Transactions.ListAsync("SHIP01", null, null, new PageRequest(1, 20), Arg.Any<CancellationToken>())
+        _factory.Transactions.ListAsync("SHIP01", null, null, null, new PageRequest(1, 20), Arg.Any<CancellationToken>())
             .Returns(TestData.Page(TestData.Transaction()));
 
         var page = await _client.GetFromJsonAsync<JsonElement>(Transactions, Token);
@@ -458,6 +484,8 @@ public sealed class ApiTests : IDisposable
     [InlineData("POST", "", """{"accountNumber":"7120000","period":"2025-07","value":1.005}""", "Value")]
     [InlineData("PUT", "/42", """{"accountNumber":"7120000","period":"2025-13","value":1}""", "Period")]
     [InlineData("PUT", "/42", """{"period":"2025-07","value":1}""", "AccountNumber")]
+    [InlineData("POST", "", $$"""{"accountNumber":"7120000","period":"2025-07","value":1,"reference":"{{Text51}}"}""", "Reference")]
+    [InlineData("PUT", "/42", $$"""{"accountNumber":"7120000","period":"2025-07","value":1,"description":"{{Text201}}"}""", "Description")]
     public async Task Invalid_transaction_returns_400_naming_the_field(string method, string suffix, string body, string field)
     {
         var request = new HttpRequestMessage(new HttpMethod(method), Transactions + suffix) { Content = Json(body) };
@@ -473,6 +501,7 @@ public sealed class ApiTests : IDisposable
     [InlineData("?period=2025-7", "Period")]
     [InlineData("?accountNumber=71A", "AccountNumber")]
     [InlineData("?pageSize=101", "PageSize")]
+    [InlineData("?reference=" + Text51, "Reference")]
     public async Task Invalid_transaction_list_options_return_400(string query, string field)
     {
         var response = await _client.GetAsync(Transactions + query, Token);

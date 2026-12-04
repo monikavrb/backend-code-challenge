@@ -106,12 +106,23 @@ public sealed class AccountTransactionRequest
     [Amount]
     public decimal? Value { get; init; }
 
+    /// <summary>
+    /// Optional, for example an invoice number; up to 50 characters. On a correction, leaving
+    /// it out clears it.
+    /// </summary>
+    [StringLength(50)]
+    public string? Reference { get; init; }
+
+    /// <summary>Optional free text; up to 200 characters. On a correction, leaving it out clears it.</summary>
+    [StringLength(200)]
+    public string? Description { get; init; }
+
     public AccountTransactionInput ToInput() =>
-        new(AccountNumber!, AccountPeriod.Parse(Period!), Value!.Value);
+        new(AccountNumber!, AccountPeriod.Parse(Period!), Value!.Value, OptionalText.Clean(Reference), OptionalText.Clean(Description));
 }
 
-/// <summary>Filters for listing budgets or account transactions. Both are optional.</summary>
-public sealed class PostingListQuery : PageQuery
+/// <summary>Filters for listing budgets or account transactions. All are optional.</summary>
+public class PostingListQuery : PageQuery
 {
     /// <summary>Only this accounting period, yyyy-MM.</summary>
     [AccountPeriod]
@@ -127,4 +138,23 @@ public sealed class PostingListQuery : PageQuery
     /// throw on an invalid period before the validation error could be reported.
     /// </remarks>
     public DateOnly? ToPeriodStart() => Period is null ? null : AccountPeriod.Parse(Period);
+}
+
+public sealed class AccountTransactionListQuery : PostingListQuery
+{
+    /// <summary>
+    /// Only transactions with this reference. Matches the whole reference, ignoring case, so
+    /// every part of an invoice split over several accounts is listed.
+    /// </summary>
+    [StringLength(50)]
+    public string? Reference { get; init; }
+
+    /// <summary>The reference to filter by, trimmed, or null when none is given.</summary>
+    public string? ToReferenceFilter() => OptionalText.Clean(Reference);
+}
+
+internal static class OptionalText
+{
+    /// <summary>Trims the text; blank text means none was given.</summary>
+    public static string? Clean(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 }

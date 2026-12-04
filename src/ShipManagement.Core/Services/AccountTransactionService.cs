@@ -21,8 +21,14 @@ public sealed partial class AccountTransactionService(
         transactions.GetByIdAsync(shipCode, transactionId, cancellationToken);
 
     public Task<PagedResult<AccountTransaction>> ListAsync(
-        string shipCode, PostingListQuery query, CancellationToken cancellationToken) =>
-        transactions.ListAsync(shipCode, query.ToPeriodStart(), query.AccountNumber, query.ToPageRequest(), cancellationToken);
+        string shipCode, AccountTransactionListQuery query, CancellationToken cancellationToken) =>
+        transactions.ListAsync(
+            shipCode,
+            query.ToPeriodStart(),
+            query.AccountNumber,
+            query.ToReferenceFilter(),
+            query.ToPageRequest(),
+            cancellationToken);
 
     /// <summary>Replaces the account, period and value; the previous version is kept in the history.</summary>
     public async Task<AccountTransaction> UpdateAsync(

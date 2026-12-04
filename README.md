@@ -77,6 +77,7 @@ A user's ships show every status unless `status=Active` or `status=Inactive` is 
 
 ### Ships ([ShipsController](src/ShipManagement.Api/Controllers/ShipsController.cs))
 
+
 | Method | Route | Result |
 |---|---|---|
 | POST | `/api/v1/ships` with `{ "code": "SHIP09", "name": "...", "fiscalYear": "0403" }` | 201 |
@@ -86,6 +87,8 @@ A user's ships show every status unless `status=Active` or `status=Inactive` is 
 Ship lists show every status unless `status=Active` or `status=Inactive` is given.
 
 ### Crew ([CrewController](src/ShipManagement.Api/Controllers/CrewController.cs))
+
+Crew will have rank assigned to them, which means current rank of that crew member. The `CrewServiceHistory` table will also record the Crew's Rank to record what rank was the crew is on that service date and ship
 
 | Method | Route | Result |
 |---|---|---|
@@ -122,10 +125,12 @@ As for the Transaction, I assume, one ship can does multiple transaction per mon
 
 Actuals are account transactions, and a month can hold several for the same account; the reports add them up. A wrong transaction is corrected with `PUT` (its account, period and value are replaced) or removed with `DELETE`. Either way only that transaction changes, and its previous version is kept in the transaction history. A transaction cannot be moved to another ship: delete it and post it again. Values follow the same rules as budgets, and inactive ships are accepted.
 
+`reference` (for example an invoice number, up to 50 characters) and `description` (up to 200) are optional. They are trimmed, and blank text is stored as none. A reference does not have to be unique, because one invoice can be split over several accounts; `?reference=` lists every part of it, ignoring letter case. A correction replaces both fields too, so leaving one out clears it.
+
 | Method | Route | Result |
 |---|---|---|
-| POST | `/api/v1/ships/{shipCode}/account-transactions` with `{ "accountNumber": "7120000", "period": "2025-07", "value": 2500 }` | 201 |
-| GET | `/api/v1/ships/{shipCode}/account-transactions?period=&accountNumber=` | 200 |
+| POST | `/api/v1/ships/{shipCode}/account-transactions` with `{ "accountNumber": "7120000", "period": "2025-07", "value": 2500, "reference": "INV-2025-0713", "description": "..." }` | 201 |
+| GET | `/api/v1/ships/{shipCode}/account-transactions?period=&accountNumber=&reference=` | 200 |
 | GET | `/api/v1/ships/{shipCode}/account-transactions/{transactionId}` | 200 |
 | PUT | `/api/v1/ships/{shipCode}/account-transactions/{transactionId}` with the same body as POST | 200 |
 | DELETE | `/api/v1/ships/{shipCode}/account-transactions/{transactionId}` | 204 |
@@ -184,14 +189,7 @@ Ship codes, account numbers, user and ship names and account descriptions have o
 | Decision | Reason |
 |---|---|
 | `ShipCode`, `CrewMemberId` and `AccountNumber` are primary keys | The brief treats these codes as identity |
-| Ranks, roles and nationalities are tables | They can grow. Procedures also return, sort and search by rank name, and seniority order is data |
-| Ship status and account type are CHECK constraints | They are fixed sets that the logic depends on |
-| Rank is on both the crew member and the service row | Current rank and rank served are different facts; see interpretation 4 |
-| Crew status is calculated, not stored | It changes with the date |
-| `AccountPeriod` is a `DATE` limited to the first of a month | Fiscal ranges become simple comparisons and a month has one representation |
-| Amounts are `NOT NULL` and not negative | Missing data is the absence of a row, so there is one way to say "unknown" |
-| One budget per ship, account and month; transactions are entry lists | Setting a budget again replaces it, so a revised budget is never added to the original. A month's actual is the sum of its transactions |
-| Budget and transaction history is kept | `dbo.Budgets` and `dbo.AccountTransactions` are system-versioned temporal tables. Replaced, corrected and deleted rows stay in `dbo.BudgetsHistory` and `dbo.AccountTransactionsHistory` with the time they applied, so the original budget, or a figure as it stood when a report was sent, can still be found |
+| `AccountPeriod` is a `DATE` limited to the first of a month | Fiscal ranges become simple comparisons and a month has one representation. It is the accounting month, not the date a transaction happened, so every stored value is day 1; the API shows it as `yyyy-MM` |
 | Transactions are corrected in place, not reversed | Actuals may not be negative, so a negative reversing entry is not possible. The history keeps the audit trail instead |
 | Postings to child accounts only, and accounts placed under parent accounts only, checked by the procedures that write them | All writes go through the `api` procedures, so the tables need no extra type columns; see the [ERD](docs/ERD.md) |
 
@@ -202,23 +200,15 @@ Functions hold the reusable rules: age, crew status, fiscal year start, variance
 The brief leaves some points open. These are the choices made.
 
 1. **Status between 1 and 30 days past the end of contract.** Not defined by the brief. Treated as Onboard, because the person is still on the ship. This is also confirmed through email with Nada
-2. **Detail and summary.** Detail lists every account. Summary lists every account of type `Parent` at every level, not only the root accounts. In the sample chart of accounts that is the root 7000000 plus its parent accounts 7100000 to 7600000. A summary with only the root would hold one line, so the parent accounts under it are kept. The summary leaves out only child accounts, the accounts that budgets and transactions are posted to. The two reports have the same columns and values, so every summary row equals the same row in the detail report. The non-zero rule applies to both.
-   **Totals.** The lines nest: a parent line already includes everything below it, so adding up the lines of either report counts amounts more than once. Both reports therefore carry `totals` in their header: period and year-to-date actual, budget, variance and variance %, adding up the root accounts only. With more than one root account, the totals are the grand total.
-3. **Rank per ship.** "Typically one" per rank is not enforced, since a ship normally has several able seamen.
-4. **Where rank belongs.** The brief's text lists rank as a personal detail, but its sample tables put it on the service history. Both are stored. `CrewMembers.CurrentRankId` is the rank a person holds, with or without a contract. `CrewServiceHistory.RankId` is the rank served on a contract, and everything about a ship, including the crew list, uses it. A promotion changes only the current rank, so past contracts keep the rank that was served. The two may differ, for example when a planned contract is at a higher rank, so nothing forces them to match.
-5. **Inactive ships.** "Only active ships should be considered in operational queries and reports" is read as applying to crew lists, financial reports and new assignments, which return 409 for an inactive ship. Ship lists, including a user's assigned ships, are for managing data, so they show every status by default and each ship carries its `status`. `status=Active` gives the operational view.
-6. **Search.** One term is compared with every column except Status. Dates match partly (`05 Apr`, `2025-04`). Age matches exactly.
-7. **Dates.** "Today" is the UTC date. `Crew_ListByShip` accepts `@AsOfDate` for tests; the API does not expose it.
-8. **Ship codes and crew member ids.** The brief gives no format. Its samples (`SHIP01`, `CREW001`) are short codes of letters and digits, so both are limited to 1 to 10 letters or digits. This also keeps ship codes safe in URLs such as `/api/v1/ships/SHIP01`.
-9. **The brief's repeated budget row.** SHIP01, account 7135000, January 2025 is listed twice, with 0 and 1000. A month has one budget, so the second row is read as a revision: 1000 is the budget and 0 is in the history. The reports show 1000, the same as adding the rows up.
-10. **Variance sign.** Variance is actual minus budget, as the brief defines it. Every account is an expense, so a positive variance means spending above budget (unfavourable) and a negative one spending below budget.
+2. **Rank per ship.** "Typically one" per rank is not enforced, since a ship normally has several able seamen.
+3. **Ship codes and crew member ids.** The brief gives no format. Its samples (`SHIP01`, `CREW001`) are short codes of letters and digits, so both are limited to 1 to 10 letters or digits. This also keeps ship codes safe in URLs such as `/api/v1/ships/SHIP01`.
+4. **Variance sign.** Variance is actual minus budget, as the brief defines it. Every account is an expense, so a positive variance means spending above budget (unfavourable) and a negative one spending below budget.
 
 
 ## Known limits
 
 - The API key identifies an application, not a person, so there is no per-user authorisation. Ship assignments are data and do not restrict access.
 - `CurrentRankId` does not change by itself when a contract at a new rank begins; the promotion has to be recorded. No endpoint writes crew data yet.
-- The database does not prevent one person from having overlapping contracts on two ships. My assumption is when the crew term is about to end, and applied to another ship then the date might overlap.
-- **No period lock (month-end close).** Budgets and transactions of any month, including one already reported, can still be changed, so a report run again later may differ from the copy that was sent. The brief does not ask for a lock, so none is built. The history tables record every change and when it was made, so a late change can be found, and `FOR SYSTEM_TIME AS OF` shows the figures as they stood on a given date. Building one would take a table of closed months per ship, a check in every budget and transaction procedure that returns 409 for a closed month (both months, for a correction that moves a transaction), and endpoints to close and reopen a month. Since actuals cannot be negative, a closed month could not be corrected by a reversing entry in a later month; it would have to be reopened.
+- The database does not prevent one person from having overlapping contracts on two ships. My assumption is when the crew term is about to end, and already applied to another ship then the date might overlap.
+- **No period lock (month-end close).** Budgets and transactions of any month, including one already reported, can still be changed, so a report run again later may differ from the copy that was sent. The history tables record every change and when it was made, so a late change can be found, and `FOR SYSTEM_TIME AS OF` shows the figures as they stood on a given date. 
 - The history records when a budget or transaction changed, not who changed it, because the API key does not identify a person.
-- Transactions carry no reference or description, so a mis-posted invoice is found by ship, month, account and amount.

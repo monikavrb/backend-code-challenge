@@ -176,5 +176,11 @@ public class SampleDataTests(DatabaseFixture database)
             "SELECT TransactionId FROM dbo.AccountTransactionsHistory WHERE ShipCode = 'SHIP03' AND AccountNumber = '7420000';"));
         Assert.Equal(0, await database.ScalarAsync<int>(
             "SELECT COUNT(*) FROM dbo.AccountTransactions WHERE TransactionId = @deletedId;", new { deletedId }));
+
+        // Both carry an invoice reference, which is how they would be found.
+        Assert.Equal("INV-2025-0318", await database.ScalarAsync<string>(
+            "SELECT Reference FROM dbo.AccountTransactions WHERE TransactionId = @correctedId;", new { correctedId }));
+        Assert.Equal(1, await database.ScalarAsync<int>(
+            "SELECT COUNT(*) FROM dbo.AccountTransactions WHERE ShipCode = 'SHIP03' AND Reference = N'INV-2025-0507';"));
     }
 }

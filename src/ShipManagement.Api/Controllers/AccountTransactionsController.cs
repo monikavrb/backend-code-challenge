@@ -28,13 +28,13 @@ public sealed class AccountTransactionsController(AccountTransactionService tran
             transaction);
     }
 
-    /// <summary>Lists a ship's transactions, optionally only one period or account.</summary>
+    /// <summary>Lists a ship's transactions, optionally only one period, account or reference.</summary>
     [HttpGet]
     [ProducesResponseType<PagedResult<AccountTransaction>>(StatusCodes.Status200OK, "application/json")]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
     public async Task<ActionResult<PagedResult<AccountTransaction>>> List(
-        [ShipCode] string shipCode, [FromQuery] PostingListQuery query, CancellationToken cancellationToken) =>
+        [ShipCode] string shipCode, [FromQuery] AccountTransactionListQuery query, CancellationToken cancellationToken) =>
         Ok(await transactions.ListAsync(shipCode, query, cancellationToken));
 
     /// <summary>Gets one transaction.</summary>

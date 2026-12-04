@@ -17,6 +17,8 @@ public sealed class AccountTransactionRepository(StoredProcedureExecutor databas
                 input.AccountNumber,
                 AccountPeriod = input.Period,
                 ActualValue = input.Value,
+                input.Reference,
+                input.Description,
             },
             cancellationToken));
 
@@ -28,11 +30,16 @@ public sealed class AccountTransactionRepository(StoredProcedureExecutor databas
             cancellationToken));
 
     public async Task<PagedResult<AccountTransaction>> ListAsync(
-        string shipCode, DateOnly? period, string? accountNumber, PageRequest page, CancellationToken cancellationToken)
+        string shipCode,
+        DateOnly? period,
+        string? accountNumber,
+        string? reference,
+        PageRequest page,
+        CancellationToken cancellationToken)
     {
         var rows = await database.QueryPageAsync<TransactionRow>(
             "api.AccountTransaction_List",
-            new { ShipCode = shipCode, AccountPeriod = period, AccountNumber = accountNumber },
+            new { ShipCode = shipCode, AccountPeriod = period, AccountNumber = accountNumber, Reference = reference },
             page,
             cancellationToken);
 
@@ -51,6 +58,8 @@ public sealed class AccountTransactionRepository(StoredProcedureExecutor databas
                 input.AccountNumber,
                 AccountPeriod = input.Period,
                 ActualValue = input.Value,
+                input.Reference,
+                input.Description,
             },
             cancellationToken));
 
@@ -67,6 +76,8 @@ public sealed class AccountTransactionRepository(StoredProcedureExecutor databas
         AccountNumber = row.AccountNumber,
         Period = AccountPeriod.ToText(row.AccountPeriod),
         Value = row.ActualValue,
+        Reference = row.Reference,
+        Description = row.Description,
     };
 
     private sealed class TransactionRow
@@ -80,5 +91,9 @@ public sealed class AccountTransactionRepository(StoredProcedureExecutor databas
         public required DateOnly AccountPeriod { get; init; }
 
         public required decimal ActualValue { get; init; }
+
+        public string? Reference { get; init; }
+
+        public string? Description { get; init; }
     }
 }

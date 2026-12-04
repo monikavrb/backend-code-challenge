@@ -52,6 +52,16 @@ public class ConstraintTests(DatabaseFixture database)
         { "EXEC api.AccountTransaction_Create 'SHIP01', '7120000', NULL, 1", InvalidInput },
         { "EXEC api.AccountTransaction_Create 'SHIP01', '1234567', '2025-01-01', 1", NotFound },
 
+        // Transaction reference and description: too long, including when only a leading space
+        // makes it too long, and blank text stored directly
+        { "DECLARE @text NVARCHAR(300) = REPLICATE(N'a', 51); EXEC api.AccountTransaction_Create 'SHIP01', '7120000', '2025-01-01', 1, @text", InvalidInput },
+        { "DECLARE @text NVARCHAR(300) = N' ' + REPLICATE(N'a', 50); EXEC api.AccountTransaction_Create 'SHIP01', '7120000', '2025-01-01', 1, @text", InvalidInput },
+        { "DECLARE @text NVARCHAR(300) = REPLICATE(N'a', 201); EXEC api.AccountTransaction_Create 'SHIP01', '7120000', '2025-01-01', 1, NULL, @text", InvalidInput },
+        { "DECLARE @text NVARCHAR(300) = REPLICATE(N'a', 201); EXEC api.AccountTransaction_Update 'SHIP01', 1, '7120000', '2025-01-01', 1, NULL, @text", InvalidInput },
+        { "DECLARE @text NVARCHAR(300) = REPLICATE(N'a', 51); DECLARE @total INT; EXEC api.AccountTransaction_List @ShipCode = 'SHIP01', @Reference = @text, @TotalCount = @total OUTPUT", InvalidInput },
+        { "INSERT INTO dbo.AccountTransactions (ShipCode, AccountNumber, AccountPeriod, ActualValue, Reference) VALUES ('SHIP01', '7120000', '2025-01-01', 1, N'  ')", ConstraintViolation },
+        { "INSERT INTO dbo.AccountTransactions (ShipCode, AccountNumber, AccountPeriod, ActualValue, Description) VALUES ('SHIP01', '7120000', '2025-01-01', 1, N'')", ConstraintViolation },
+
         // Correcting, deleting, reading and listing transactions
         { "EXEC api.AccountTransaction_GetById 'SHIP01', -1", NotFound },
         { "EXEC api.AccountTransaction_GetById 'NOPE', 1", NotFound },

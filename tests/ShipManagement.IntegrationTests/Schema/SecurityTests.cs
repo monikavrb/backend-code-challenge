@@ -36,7 +36,7 @@ public class SecurityTests(DatabaseFixture database) : IAsyncLifetime
     [InlineData("DECLARE @n INT; EXEC api.AccountTransaction_List @ShipCode = 'SHIP01', @TotalCount = @n OUTPUT;")]
     [InlineData(
         """
-        DECLARE @created TABLE (TransactionId BIGINT, ShipCode VARCHAR(10), AccountNumber VARCHAR(10), AccountPeriod DATE, ActualValue DECIMAL(18, 2));
+        DECLARE @created TABLE (TransactionId BIGINT, ShipCode VARCHAR(10), AccountNumber VARCHAR(10), AccountPeriod DATE, ActualValue DECIMAL(18, 2), Reference NVARCHAR(50), Description NVARCHAR(200));
         INSERT INTO @created EXEC api.AccountTransaction_Create 'SHIP01', '7120000', '2025-01-01', 100;
         DECLARE @id BIGINT = (SELECT TransactionId FROM @created);
         EXEC api.AccountTransaction_GetById 'SHIP01', @id;

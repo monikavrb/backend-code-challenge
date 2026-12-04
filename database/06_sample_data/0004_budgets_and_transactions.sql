@@ -177,17 +177,17 @@ VALUES
 --  * SHIP03: an engine stores invoice posted twice, then the copy deleted.
 DECLARE @MisKeyed BIGINT, @Duplicate BIGINT;
 
-INSERT INTO dbo.AccountTransactions (ShipCode, AccountNumber, AccountPeriod, ActualValue)
-VALUES ('SHIP02', '7320000', '20250301', 12500.00);
+INSERT INTO dbo.AccountTransactions (ShipCode, AccountNumber, AccountPeriod, ActualValue, Reference, Description)
+VALUES ('SHIP02', '7320000', '20250301', 12500.00, N'INV-2025-0318', N'Main engine fuel pump overhaul');
 SET @MisKeyed = CONVERT(BIGINT, SCOPE_IDENTITY());
 
 UPDATE dbo.AccountTransactions SET ActualValue = 1250.00 WHERE TransactionId = @MisKeyed;
 
-INSERT INTO dbo.AccountTransactions (ShipCode, AccountNumber, AccountPeriod, ActualValue)
-VALUES ('SHIP03', '7420000', '20250501', 860.40);
+INSERT INTO dbo.AccountTransactions (ShipCode, AccountNumber, AccountPeriod, ActualValue, Reference, Description)
+VALUES ('SHIP03', '7420000', '20250501', 860.40, N'INV-2025-0507', N'Engine stores: filters and gaskets');
 
-INSERT INTO dbo.AccountTransactions (ShipCode, AccountNumber, AccountPeriod, ActualValue)
-VALUES ('SHIP03', '7420000', '20250501', 860.40);
+INSERT INTO dbo.AccountTransactions (ShipCode, AccountNumber, AccountPeriod, ActualValue, Reference, Description)
+VALUES ('SHIP03', '7420000', '20250501', 860.40, N'INV-2025-0507', N'Engine stores: filters and gaskets');
 SET @Duplicate = CONVERT(BIGINT, SCOPE_IDENTITY());
 
 DELETE FROM dbo.AccountTransactions WHERE TransactionId = @Duplicate;
