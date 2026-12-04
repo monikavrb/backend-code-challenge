@@ -41,6 +41,17 @@ internal static class TestData
         FiscalYearCode = "0112",
         Period = "2025-07",
         YtdFrom = "2025-01",
+        Totals = new FinancialReportFigures
+        {
+            PeriodActual = 1200m,
+            PeriodBudget = 1100m,
+            PeriodVariance = 100m,
+            PeriodVariancePercent = 9.090909m,
+            YtdActual = 10.50m,
+            YtdBudget = null,
+            YtdVariance = 10.50m,
+            YtdVariancePercent = null,
+        },
         Lines =
         [
             new FinancialReportLine
@@ -53,9 +64,11 @@ internal static class TestData
                 PeriodActual = null,
                 PeriodBudget = 0m,
                 PeriodVariance = 0m,
+                PeriodVariancePercent = null,
                 YtdActual = 10.50m,
                 YtdBudget = null,
                 YtdVariance = 10.50m,
+                YtdVariancePercent = null,
             },
         ],
     };

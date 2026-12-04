@@ -65,7 +65,7 @@ GO
 -- Shared by the detail and summary reports.
 --  * SUM ignores missing rows and returns NULL when there are none, so NULL (no data)
 --    and 0 (recorded as zero) stay distinct.
---  * A variance treats one missing side as zero and is NULL only when both are missing.
+--  * Variances and their percentages come from dbo.fn_Variance and dbo.fn_VariancePercent.
 --  * Accounts whose period and year-to-date values are all zero or missing are left out.
 CREATE OR ALTER FUNCTION dbo.fn_FinancialReport
 (
@@ -122,17 +122,19 @@ RETURN
         hierarchy.SortPath,
         totals.PeriodActual,
         totals.PeriodBudget,
-        CASE
-            WHEN totals.PeriodActual IS NULL AND totals.PeriodBudget IS NULL THEN NULL
-            ELSE COALESCE(totals.PeriodActual, 0) - COALESCE(totals.PeriodBudget, 0)
-        END AS PeriodVariance,
+        variance.PeriodVariance,
+        dbo.fn_VariancePercent(variance.PeriodVariance, totals.PeriodBudget) AS PeriodVariancePercent,
         totals.YtdActual,
         totals.YtdBudget,
-        CASE
-            WHEN totals.YtdActual IS NULL AND totals.YtdBudget IS NULL THEN NULL
-            ELSE COALESCE(totals.YtdActual, 0) - COALESCE(totals.YtdBudget, 0)
-        END AS YtdVariance
+        variance.YtdVariance,
+        dbo.fn_VariancePercent(variance.YtdVariance, totals.YtdBudget) AS YtdVariancePercent
     FROM RolledUp AS totals
+    CROSS APPLY
+    (
+        SELECT
+            dbo.fn_Variance(totals.PeriodActual, totals.PeriodBudget) AS PeriodVariance,
+            dbo.fn_Variance(totals.YtdActual, totals.YtdBudget) AS YtdVariance
+    ) AS variance
     INNER JOIN dbo.ChartOfAccounts AS account ON account.AccountNumber = totals.AccountNumber
     INNER JOIN dbo.fn_AccountHierarchy() AS hierarchy ON hierarchy.AccountNumber = totals.AccountNumber
     WHERE totals.PeriodActual <> 0

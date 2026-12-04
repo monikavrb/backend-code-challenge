@@ -56,6 +56,38 @@ BEGIN
 END;
 GO
 
+-- Actual minus budget, as the brief defines it. Every account is an expense, so a positive
+-- variance means spending above budget (unfavourable) and a negative one spending below it.
+-- One missing side counts as zero; the variance is NULL only when both are missing.
+CREATE OR ALTER FUNCTION dbo.fn_Variance (@Actual DECIMAL(38, 2), @Budget DECIMAL(38, 2))
+RETURNS DECIMAL(38, 2)
+WITH SCHEMABINDING
+AS
+BEGIN
+    RETURN CASE
+               WHEN @Actual IS NULL AND @Budget IS NULL THEN NULL
+               ELSE COALESCE(@Actual, 0) - COALESCE(@Budget, 0)
+           END;
+END;
+GO
+
+-- The variance as a percentage of the budget: 4.545454 means 4.545454 %.
+-- NULL when there is no budget or the budget is 0, since there is nothing to compare with.
+-- Not rounded: rounding for display is left to the client. DECIMAL(38, 6) is the type
+-- SQL Server's division gives for these operands, so the value is returned as calculated;
+-- the division itself stops at six decimal places, cutting off the rest.
+CREATE OR ALTER FUNCTION dbo.fn_VariancePercent (@Variance DECIMAL(38, 2), @Budget DECIMAL(38, 2))
+RETURNS DECIMAL(38, 6)
+WITH SCHEMABINDING
+AS
+BEGIN
+    RETURN CASE
+               WHEN @Variance IS NULL OR @Budget IS NULL OR @Budget = 0 THEN NULL
+               ELSE @Variance * 100 / @Budget
+           END;
+END;
+GO
+
 -- Escapes LIKE wildcards so user input is matched literally. Use with ESCAPE '\'.
 CREATE OR ALTER FUNCTION dbo.fn_EscapeLike (@Value NVARCHAR(100))
 RETURNS NVARCHAR(200)

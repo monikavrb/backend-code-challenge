@@ -29,11 +29,15 @@ public static class ApiDocumentationExtensions
                 [new OpenApiSecuritySchemeReference(ApiKeyDefaults.Scheme, document)] = [],
             });
 
-            var documentation = Path.Combine(AppContext.BaseDirectory, "ShipManagement.Api.xml");
-
-            if (File.Exists(documentation))
+            // The API's comments describe the endpoints; Core's describe the models and requests.
+            foreach (var assembly in new[] { "ShipManagement.Api", "ShipManagement.Core" })
             {
-                options.IncludeXmlComments(documentation);
+                var documentation = Path.Combine(AppContext.BaseDirectory, assembly + ".xml");
+
+                if (File.Exists(documentation))
+                {
+                    options.IncludeXmlComments(documentation);
+                }
             }
         });
 

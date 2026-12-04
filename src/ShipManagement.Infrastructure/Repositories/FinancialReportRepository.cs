@@ -28,6 +28,17 @@ public sealed class FinancialReportRepository(StoredProcedureExecutor database) 
             FiscalYearCode = header.FiscalYearCode,
             Period = AccountPeriod.ToText(header.AccountPeriod),
             YtdFrom = AccountPeriod.ToText(header.FiscalYearStart),
+            Totals = new FinancialReportFigures
+            {
+                PeriodActual = header.TotalPeriodActual,
+                PeriodBudget = header.TotalPeriodBudget,
+                PeriodVariance = header.TotalPeriodVariance,
+                PeriodVariancePercent = header.TotalPeriodVariancePercent,
+                YtdActual = header.TotalYtdActual,
+                YtdBudget = header.TotalYtdBudget,
+                YtdVariance = header.TotalYtdVariance,
+                YtdVariancePercent = header.TotalYtdVariancePercent,
+            },
             Lines = lines,
         };
     }
@@ -43,5 +54,21 @@ public sealed class FinancialReportRepository(StoredProcedureExecutor database) 
         public required DateOnly AccountPeriod { get; init; }
 
         public required DateOnly FiscalYearStart { get; init; }
+
+        public decimal? TotalPeriodActual { get; init; }
+
+        public decimal? TotalPeriodBudget { get; init; }
+
+        public decimal? TotalPeriodVariance { get; init; }
+
+        public decimal? TotalPeriodVariancePercent { get; init; }
+
+        public decimal? TotalYtdActual { get; init; }
+
+        public decimal? TotalYtdBudget { get; init; }
+
+        public decimal? TotalYtdVariance { get; init; }
+
+        public decimal? TotalYtdVariancePercent { get; init; }
     }
 }

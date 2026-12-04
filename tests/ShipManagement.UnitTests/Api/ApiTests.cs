@@ -520,6 +520,36 @@ public sealed class ApiTests : IDisposable
         Assert.Equal(JsonValueKind.Null, line.GetProperty("periodActual").ValueKind);
         Assert.Equal(0m, line.GetProperty("periodBudget").GetDecimal());
         Assert.Equal(10.50m, line.GetProperty("ytdActual").GetDecimal());
+        Assert.Equal(JsonValueKind.Null, line.GetProperty("periodVariancePercent").ValueKind);
+    }
+
+    [Fact]
+    public async Task Report_returns_totals_and_variance_percentages()
+    {
+        _factory.Reports.GetSummaryAsync("SHIP01", new DateOnly(2025, 7, 1), Arg.Any<CancellationToken>())
+            .Returns(TestData.Report());
+
+        var report = await _client.GetFromJsonAsync<JsonElement>(
+            "/api/v1/ships/SHIP01/financial-reports/summary?period=2025-07", Token);
+
+        var totals = report.GetProperty("totals");
+        Assert.Equal(1200m, totals.GetProperty("periodActual").GetDecimal());
+        Assert.Equal(100m, totals.GetProperty("periodVariance").GetDecimal());
+
+        // Passed through as calculated, not rounded.
+        Assert.Equal("9.090909", totals.GetProperty("periodVariancePercent").GetRawText());
+        Assert.Equal(JsonValueKind.Null, totals.GetProperty("ytdVariancePercent").ValueKind);
+    }
+
+    [Fact]
+    public async Task Swagger_explains_the_variance_sign_and_the_totals()
+    {
+        using var client = _factory.CreateClient();
+
+        var text = await client.GetStringAsync("/swagger/v1/swagger.json", Token);
+
+        Assert.Contains("Positive means spending above budget", text);
+        Assert.Contains("use totals, not the sum of the lines", text);
     }
 
     [Theory]

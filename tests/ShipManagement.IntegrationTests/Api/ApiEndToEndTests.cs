@@ -137,6 +137,15 @@ public sealed class ApiEndToEndTests : IDisposable
             .Single(line => line.GetProperty("accountNumber").GetString() == "7100000");
         Assert.Equal(3300m, group.GetProperty("periodActual").GetDecimal());
         Assert.Equal(9600m, group.GetProperty("ytdBudget").GetDecimal());
+
+        // The sample chart of accounts has one root, so the totals are its figures.
+        var root = detail.GetProperty("lines").EnumerateArray()
+            .Single(line => line.GetProperty("accountNumber").GetString() == "7000000");
+        var totals = detail.GetProperty("totals");
+        foreach (var figure in new[] { "periodActual", "periodBudget", "periodVariance", "periodVariancePercent", "ytdActual", "ytdBudget", "ytdVariance", "ytdVariancePercent" })
+        {
+            Assert.Equal(root.GetProperty(figure).GetDecimal(), totals.GetProperty(figure).GetDecimal());
+        }
         Assert.Equal("2024-04", summary.GetProperty("ytdFrom").GetString());
         Assert.All(
             summary.GetProperty("lines").EnumerateArray(),

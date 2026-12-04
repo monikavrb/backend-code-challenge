@@ -32,7 +32,7 @@ public class FinancialReportTests(DatabaseFixture database)
         await PostAsync(ship, Awards, "2024-12", budgets: [999], actuals: [999]);
         await PostAsync(ship, Awards, "2025-08", budgets: [999], actuals: [999]);
 
-        var lines = await DetailAsync(ship, "2025-07");
+        var (totals, lines) = await DetailWithTotalsAsync(ship, "2025-07");
 
         Assert.Equal([Root, Group, Awards, Scholarships], lines.Select(line => line.AccountNumber));
         AssertLine(lines[0], 3300, 3300, 0, 9600, 9600, 0);
@@ -40,6 +40,62 @@ public class FinancialReportTests(DatabaseFixture database)
         AssertLine(lines[2], 1000, 1100, -100, 3200, 3300, -100);
         AssertLine(lines[3], 2300, 2200, 100, 6400, 6300, 100);
         Assert.Equal("OPERATING EXPENSES", lines[0].AccountDescription);
+
+        // Variance as a percentage of budget, not rounded: -100 / 1100 = -9.090909 %. SQL Server's
+        // division stops at six decimal places and cuts off the rest: 100 / 2200 gives 4.545454.
+        Assert.Equal(
+            [(0m, 0m), (0m, 0m), (-9.090909m, -3.030303m), (4.545454m, 1.587301m)],
+            lines.Select(line => (line.PeriodVariancePercent, line.YtdVariancePercent)));
+
+        // One root, so the totals are its figures.
+        Assert.Equal(
+            (3300m, 3300m, 0m, 0m, 9600m, 9600m, 0m, 0m),
+            (totals.TotalPeriodActual, totals.TotalPeriodBudget, totals.TotalPeriodVariance, totals.TotalPeriodVariancePercent,
+             totals.TotalYtdActual, totals.TotalYtdBudget, totals.TotalYtdVariance, totals.TotalYtdVariancePercent));
+    }
+
+    [Fact]
+    public async Task Totals_add_up_the_root_accounts_and_not_every_line()
+    {
+        await database.ExecuteAsync(
+            """
+            INSERT INTO dbo.ChartOfAccounts (AccountNumber, AccountDescription, AccountType, ParentAccountNumber)
+            VALUES ('9500000', N'SECOND ROOT', 'Parent', NULL);
+            INSERT INTO dbo.ChartOfAccounts (AccountNumber, AccountDescription, AccountType, ParentAccountNumber)
+            VALUES ('9510000', N'SECOND ROOT CHILD', 'Child', '9500000');
+            """);
+        var ship = await database.AddShipAsync();
+        await PostAsync(ship, Awards, "2025-07", budgets: [200], actuals: [100]);
+        await PostAsync(ship, "9510000", "2025-07", actuals: [50]);
+
+        var (detailTotals, detail) = await DetailWithTotalsAsync(ship, "2025-07");
+        var (summaryTotals, summary) = await ReportWithTotalsAsync("api.FinancialReport_GetSummary", ship, "2025-07-01");
+
+        // 7000000 > 7100000 > 7120000 and 9500000 > 9510000: adding up every line would give 400.
+        Assert.Equal(400m, detail.Sum(line => line.PeriodActual ?? 0));
+        Assert.Equal(
+            (150m, 200m, -50m, -25.00m),
+            (detailTotals.TotalPeriodActual, detailTotals.TotalPeriodBudget, detailTotals.TotalPeriodVariance,
+             detailTotals.TotalPeriodVariancePercent));
+        AssertTotalsAreTheRootLines(detailTotals, detail);
+        AssertTotalsAreTheRootLines(summaryTotals, summary);
+        Assert.Equivalent(detailTotals, summaryTotals);
+    }
+
+    [Fact]
+    public async Task Variance_percent_is_null_without_a_budget_or_with_a_zero_budget()
+    {
+        var ship = await database.AddShipAsync();
+        await PostAsync(ship, Awards, "2025-07", actuals: [50]);
+        await PostAsync(ship, Scholarships, "2025-07", budgets: [0], actuals: [70]);
+        await PostAsync(ship, TrainingGrants, "2025-07", budgets: [30]);
+
+        var lines = (await DetailAsync(ship, "2025-07")).ToDictionary(line => line.AccountNumber);
+
+        Assert.Null(lines[Awards].PeriodVariancePercent);
+        Assert.Null(lines[Scholarships].PeriodVariancePercent);
+        Assert.Equal(-100m, lines[TrainingGrants].PeriodVariancePercent);
+        Assert.Equal(300m, lines[Group].PeriodVariancePercent); // (120 - 30) / 30
     }
 
     // One unit of actual and two of budget are posted every month, so YTD equals the month count.
@@ -212,8 +268,10 @@ public class FinancialReportTests(DatabaseFixture database)
     [InlineData("SHIP04", "2024-01")]
     public async Task Children_add_up_to_their_parent_at_every_level(string ship, string period)
     {
-        var lines = await DetailAsync(ship, period);
+        var (totals, lines) = await DetailWithTotalsAsync(ship, period);
         var parents = lines.Where(line => line.AccountType == "Parent").ToList();
+
+        AssertTotalsAreTheRootLines(totals, lines);
 
         Assert.NotEmpty(parents);
 
@@ -281,8 +339,13 @@ public class FinancialReportTests(DatabaseFixture database)
     }
 
     [Fact]
-    public async Task A_period_without_data_returns_no_rows() =>
-        Assert.Empty(await DetailAsync("SHIP01", "2035-01"));
+    public async Task A_period_without_data_returns_no_rows_and_no_totals()
+    {
+        var (totals, lines) = await DetailWithTotalsAsync("SHIP01", "2035-01");
+
+        Assert.Empty(lines);
+        Assert.Equivalent(new Totals(), totals);
+    }
 
     [Theory]
     [InlineData("api.FinancialReport_GetDetail")]
@@ -334,14 +397,54 @@ public class FinancialReportTests(DatabaseFixture database)
     private Task<IReadOnlyList<FinancialReportLine>> DetailAsync(string ship, string period) =>
         ReportAsync("api.FinancialReport_GetDetail", ship, period + "-01");
 
-    private async Task<IReadOnlyList<FinancialReportLine>> ReportAsync(string procedure, string ship, string period)
+    private async Task<IReadOnlyList<FinancialReportLine>> ReportAsync(string procedure, string ship, string period) =>
+        (await ReportWithTotalsAsync(procedure, ship, period)).Lines;
+
+    private async Task<(Totals Totals, IReadOnlyList<FinancialReportLine> Lines)> ReportWithTotalsAsync(
+        string procedure, string ship, string period)
     {
         await using var connection = await database.OpenAsync();
         await using var results = await connection.QueryMultipleAsync(
             procedure, new { ShipCode = ship, AccountPeriod = period }, commandType: CommandType.StoredProcedure);
 
-        await results.ReadSingleAsync();
-        return (await results.ReadAsync<FinancialReportLine>()).AsList();
+        var totals = await results.ReadSingleAsync<Totals>();
+        return (totals, (await results.ReadAsync<FinancialReportLine>()).AsList());
+    }
+
+    private Task<(Totals Totals, IReadOnlyList<FinancialReportLine> Lines)> DetailWithTotalsAsync(string ship, string period) =>
+        ReportWithTotalsAsync("api.FinancialReport_GetDetail", ship, period + "-01");
+
+    private static void AssertTotalsAreTheRootLines(Totals totals, IReadOnlyList<FinancialReportLine> lines)
+    {
+        var roots = lines.Where(line => line.ParentAccountNumber is null).ToList();
+
+        Assert.NotEmpty(roots);
+        Assert.Equal(roots.Sum(root => root.PeriodActual ?? 0), totals.TotalPeriodActual ?? 0);
+        Assert.Equal(roots.Sum(root => root.PeriodBudget ?? 0), totals.TotalPeriodBudget ?? 0);
+        Assert.Equal(roots.Sum(root => root.PeriodVariance ?? 0), totals.TotalPeriodVariance ?? 0);
+        Assert.Equal(roots.Sum(root => root.YtdActual ?? 0), totals.TotalYtdActual ?? 0);
+        Assert.Equal(roots.Sum(root => root.YtdBudget ?? 0), totals.TotalYtdBudget ?? 0);
+        Assert.Equal(roots.Sum(root => root.YtdVariance ?? 0), totals.TotalYtdVariance ?? 0);
+    }
+
+    // The header row of a report; only the totals are read.
+    private sealed class Totals
+    {
+        public decimal? TotalPeriodActual { get; init; }
+
+        public decimal? TotalPeriodBudget { get; init; }
+
+        public decimal? TotalPeriodVariance { get; init; }
+
+        public decimal? TotalPeriodVariancePercent { get; init; }
+
+        public decimal? TotalYtdActual { get; init; }
+
+        public decimal? TotalYtdBudget { get; init; }
+
+        public decimal? TotalYtdVariance { get; init; }
+
+        public decimal? TotalYtdVariancePercent { get; init; }
     }
 
     private sealed class Posting
