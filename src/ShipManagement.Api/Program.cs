@@ -20,6 +20,10 @@ builder.Services
         options.JsonSerializerOptions.Converters.Add(
             new JsonStringEnumConverter(namingPolicy: null, allowIntegerValues: false));
 
+        // Numbers must be JSON numbers. The web default also reads numbers written as text,
+        // so {"value":"100"} would be accepted while {"value":" 100 "} was rejected.
+        options.JsonSerializerOptions.NumberHandling = JsonNumberHandling.Strict;
+
         // Serializer messages mention internal type names, so clients get a generic message.
         options.AllowInputFormatterExceptionMessages = false;
     });

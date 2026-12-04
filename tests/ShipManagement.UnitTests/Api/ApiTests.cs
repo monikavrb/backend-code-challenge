@@ -116,6 +116,7 @@ public sealed class ApiTests : IDisposable
     [InlineData("""{"name":"  ","roleId":5}""", "Name")]
     [InlineData("""{"name":"Jane2","roleId":5}""", "Name")]
     [InlineData("""{"name":"Jane-Doe","roleId":5}""", "Name")]
+    [InlineData("""{"name":"Jane","roleId":"5"}""", "$.roleId")]
     public async Task Invalid_user_returns_400_naming_the_field(string body, string field)
     {
         var response = await _client.PostAsync("/api/v1/users", Json(body), Token);
@@ -311,6 +312,12 @@ public sealed class ApiTests : IDisposable
     [InlineData("7120000/2025-07", """{"value":-0.01}""", "Value")]
     [InlineData("7120000/2025-07", """{"value":1.005}""", "Value")]
     [InlineData("7120000/2025-07", """{"value":10000000000000000}""", "Value")]
+    [InlineData("7120000/2025-07", """{"value":"abc"}""", "$.value")]
+    [InlineData("7120000/2025-07", """{"value":"100"}""", "$.value")]
+    [InlineData("7120000/2025-07", """{"value":"1e3"}""", "$.value")]
+    [InlineData("7120000/2025-07", """{"value":true}""", "$.value")]
+    [InlineData("7120000/2025-07", """{"value":[1]}""", "$.value")]
+    [InlineData("7120000/2025-07", """{"value":{}}""", "$.value")]
     [InlineData("71A0000/2025-07", """{"value":1}""", "accountNumber")]
     [InlineData("12345678901/2025-07", """{"value":1}""", "accountNumber")]
     [InlineData("7120000/2025-13", """{"value":1}""", "period")]
@@ -482,6 +489,11 @@ public sealed class ApiTests : IDisposable
     [InlineData("POST", "", """{"accountNumber":"7120000","period":"2025-07-01","value":1}""", "Period")]
     [InlineData("POST", "", """{"accountNumber":"7120000","period":"2025-07","value":-1}""", "Value")]
     [InlineData("POST", "", """{"accountNumber":"7120000","period":"2025-07","value":1.005}""", "Value")]
+    [InlineData("POST", "", """{"accountNumber":"7120000","period":"2025-07","value":"abc"}""", "$.value")]
+    [InlineData("POST", "", """{"accountNumber":"7120000","period":"2025-07","value":"2500"}""", "$.value")]
+    [InlineData("POST", "", """{"accountNumber":"7120000","period":"2025-07","value":true}""", "$.value")]
+    [InlineData("PUT", "/42", """{"accountNumber":"7120000","period":"2025-07","value":"2000"}""", "$.value")]
+    [InlineData("PUT", "/42", """{"accountNumber":"7120000","period":"2025-07","value":[1]}""", "$.value")]
     [InlineData("PUT", "/42", """{"accountNumber":"7120000","period":"2025-13","value":1}""", "Period")]
     [InlineData("PUT", "/42", """{"period":"2025-07","value":1}""", "AccountNumber")]
     [InlineData("POST", "", $$"""{"accountNumber":"7120000","period":"2025-07","value":1,"reference":"{{Text51}}"}""", "Reference")]
