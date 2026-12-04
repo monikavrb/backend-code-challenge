@@ -8,6 +8,10 @@ namespace ShipManagement.DbMigrator;
 /// </summary>
 public static class ApplicationLoginProvisioner
 {
+    // The parameters ProvisionSql reads.
+    private const string LoginNameParameter = "@LoginName";
+    private const string PasswordParameter = "@Password";
+
     // CREATE LOGIN does not accept parameters, so the statement is built in T-SQL with
     // QUOTENAME, which returns NULL for anything it cannot quote safely.
     private const string ProvisionSql = """
@@ -43,8 +47,8 @@ public static class ApplicationLoginProvisioner
         connection.Open();
 
         using var command = new SqlCommand(ProvisionSql, connection);
-        command.Parameters.Add("@LoginName", System.Data.SqlDbType.NVarChar, 128).Value = loginName;
-        command.Parameters.Add("@Password", System.Data.SqlDbType.NVarChar, 128).Value = password;
+        command.Parameters.Add(LoginNameParameter, System.Data.SqlDbType.NVarChar, 128).Value = loginName;
+        command.Parameters.Add(PasswordParameter, System.Data.SqlDbType.NVarChar, 128).Value = password;
         command.ExecuteNonQuery();
     }
 }

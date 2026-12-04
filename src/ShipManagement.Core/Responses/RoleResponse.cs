@@ -1,6 +1,6 @@
-namespace ShipManagement.Core.Models;
+namespace ShipManagement.Core.Responses;
 
-public sealed class Role
+public sealed class RoleResponse
 {
     public required int RoleId { get; init; }
 

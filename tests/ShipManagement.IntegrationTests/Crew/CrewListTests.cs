@@ -2,6 +2,7 @@ using System.Data;
 using Dapper;
 using Microsoft.Data.SqlClient;
 using ShipManagement.Core.Models;
+using ShipManagement.Core.Responses;
 using ShipManagement.IntegrationTests.Support;
 
 namespace ShipManagement.IntegrationTests.Crew;
@@ -255,7 +256,7 @@ public class CrewListTests(DatabaseFixture database) : IAsyncLifetime
         Assert.Equal("Now", Assert.Single(crew).FirstName);
     }
 
-    private static string SortKey(CrewListItem member, string field) => field switch
+    private static string SortKey(CrewListItemResponse member, string field) => field switch
     {
         nameof(CrewSortField.RankName) => member.RankName,
         nameof(CrewSortField.CrewMemberId) => member.CrewMemberId,
@@ -268,7 +269,7 @@ public class CrewListTests(DatabaseFixture database) : IAsyncLifetime
         _ => throw new ArgumentOutOfRangeException(nameof(field)),
     };
 
-    private async Task<(IReadOnlyList<CrewListItem> Crew, int Total)> ListAsync(
+    private async Task<(IReadOnlyList<CrewListItemResponse> Crew, int Total)> ListAsync(
         int page = 1, int pageSize = 100, string? sortBy = null, string direction = "ASC", string? search = null, string? asOf = AsOf)
     {
         var parameters = new DynamicParameters(new
@@ -284,7 +285,7 @@ public class CrewListTests(DatabaseFixture database) : IAsyncLifetime
         parameters.Add("TotalCount", dbType: DbType.Int32, direction: ParameterDirection.Output);
 
         await using var connection = await database.OpenAsync();
-        var crew = await connection.QueryAsync<CrewListItem>(
+        var crew = await connection.QueryAsync<CrewListItemResponse>(
             "api.Crew_ListByShip", parameters, commandType: CommandType.StoredProcedure);
 
         return (crew.AsList(), parameters.Get<int>("TotalCount"));

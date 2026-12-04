@@ -1,10 +1,11 @@
 using ShipManagement.Core.Models;
+using ShipManagement.Core.Responses;
 
 namespace ShipManagement.UnitTests;
 
 internal static class TestData
 {
-    public static User User(int userId = 1) => new()
+    public static UserResponse User(int userId = 1) => new()
     {
         UserId = userId,
         FullName = "Jane",
@@ -13,7 +14,7 @@ internal static class TestData
         CreatedAtUtc = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc),
     };
 
-    public static Ship Ship(string code = "SHIP01") => new()
+    public static ShipResponse Ship(string code = "SHIP01") => new()
     {
         ShipCode = code,
         ShipName = "Flying Dutchman",
@@ -21,7 +22,7 @@ internal static class TestData
         Status = ShipStatus.Active,
     };
 
-    public static CrewListItem CrewMember() => new()
+    public static CrewListItemResponse CrewMember() => new()
     {
         RankName = "Master",
         CrewMemberId = "CREW001",
@@ -34,7 +35,7 @@ internal static class TestData
         Status = "Onboard",
     };
 
-    public static FinancialReport Report() => new()
+    public static FinancialReportResponse Report() => new()
     {
         ShipCode = "SHIP01",
         ShipName = "Flying Dutchman",
@@ -73,7 +74,7 @@ internal static class TestData
         ],
     };
 
-    public static Budget Budget(decimal value) => new()
+    public static BudgetResponse Budget(decimal value) => new()
     {
         ShipCode = "SHIP01",
         AccountNumber = "7120000",
@@ -81,7 +82,7 @@ internal static class TestData
         Value = value,
     };
 
-    public static AccountTransaction Transaction(
+    public static AccountTransactionResponse Transaction(
         long transactionId = 42, decimal value = 2500m, string? reference = null, string? description = null) => new()
     {
         TransactionId = transactionId,
@@ -93,5 +94,6 @@ internal static class TestData
         Description = description,
     };
 
-    public static PagedResult<T> Page<T>(params T[] items) => new(items, 1, 20, items.Length);
+    public static PagedResult<T> Page<T>(params T[] items) =>
+        new() { Items = items, PageNumber = 1, PageSize = 20, TotalCount = items.Length };
 }

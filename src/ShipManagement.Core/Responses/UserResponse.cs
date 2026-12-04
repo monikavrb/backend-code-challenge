@@ -1,6 +1,6 @@
-namespace ShipManagement.Core.Models;
+namespace ShipManagement.Core.Responses;
 
-public sealed class User
+public sealed class UserResponse
 {
     public required int UserId { get; init; }
 

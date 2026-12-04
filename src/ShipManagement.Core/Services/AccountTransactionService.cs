@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using ShipManagement.Core.Abstractions;
 using ShipManagement.Core.Models;
 using ShipManagement.Core.Requests;
+using ShipManagement.Core.Responses;
 
 namespace ShipManagement.Core.Services;
 
@@ -9,7 +10,7 @@ public sealed partial class AccountTransactionService(
     IAccountTransactionRepository transactions,
     ILogger<AccountTransactionService> logger)
 {
-    public async Task<AccountTransaction> CreateAsync(
+    public async Task<AccountTransactionResponse> CreateAsync(
         string shipCode, AccountTransactionRequest request, CancellationToken cancellationToken)
     {
         var transaction = await transactions.CreateAsync(shipCode, request.ToInput(), cancellationToken);
@@ -17,21 +18,19 @@ public sealed partial class AccountTransactionService(
         return transaction;
     }
 
-    public Task<AccountTransaction> GetByIdAsync(string shipCode, long transactionId, CancellationToken cancellationToken) =>
+    public Task<AccountTransactionResponse> GetByIdAsync(string shipCode, long transactionId, CancellationToken cancellationToken) =>
         transactions.GetByIdAsync(shipCode, transactionId, cancellationToken);
 
-    public Task<PagedResult<AccountTransaction>> ListAsync(
-        string shipCode, AccountTransactionListQuery query, CancellationToken cancellationToken) =>
-        transactions.ListAsync(
-            shipCode,
-            query.ToPeriodStart(),
-            query.AccountNumber,
-            query.ToReferenceFilter(),
-            query.ToPageRequest(),
-            cancellationToken);
+    public Task<PagedResult<AccountTransactionResponse>> ListAsync(
+        string shipCode, AccountTransactionListQuery query, CancellationToken cancellationToken)
+    {
+        var filter = new AccountTransactionListFilter(query.ToPeriodStart(), query.AccountNumber, query.ToReferenceFilter());
+
+        return transactions.ListAsync(shipCode, filter, query.ToPageRequest(), cancellationToken);
+    }
 
     /// <summary>Replaces the account, period and value; the previous version is kept in the history.</summary>
-    public async Task<AccountTransaction> UpdateAsync(
+    public async Task<AccountTransactionResponse> UpdateAsync(
         string shipCode, long transactionId, AccountTransactionRequest request, CancellationToken cancellationToken)
     {
         var transaction = await transactions.UpdateAsync(shipCode, transactionId, request.ToInput(), cancellationToken);

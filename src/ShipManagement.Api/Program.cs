@@ -8,6 +8,11 @@ using ShipManagement.Api.OpenApi;
 using ShipManagement.Core.Services;
 using ShipManagement.Infrastructure;
 
+const string ConnectionStringName = "ShipManagement";
+
+// The CI workflow probes this path.
+const string HealthPath = "/health";
+
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services
@@ -36,8 +41,8 @@ builder.Services.AddAuthorizationBuilder()
     .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
 
 builder.Services.AddInfrastructure(provider =>
-    provider.GetRequiredService<IConfiguration>().GetConnectionString("ShipManagement")
-    ?? throw new InvalidOperationException("Connection string 'ShipManagement' is not configured."));
+    provider.GetRequiredService<IConfiguration>().GetConnectionString(ConnectionStringName)
+    ?? throw new InvalidOperationException($"Connection string '{ConnectionStringName}' is not configured."));
 
 builder.Services.AddScoped<RoleService>();
 builder.Services.AddScoped<UserService>();
@@ -47,7 +52,7 @@ builder.Services.AddScoped<BudgetService>();
 builder.Services.AddScoped<AccountTransactionService>();
 builder.Services.AddScoped<FinancialReportService>();
 
-builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database");
+builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>(DatabaseHealthCheck.Name);
 builder.Services.AddApiDocumentation();
 
 var app = builder.Build();
@@ -57,17 +62,13 @@ app.UseNoStoreByDefault();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 
-if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("Swagger:Enabled"))
-{
-    app.UseSwagger();
-    app.UseSwaggerUI(options => options.SwaggerEndpoint("/swagger/v1/swagger.json", "Ship Management API v1"));
-}
+app.UseApiDocumentation();
 
 app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
-app.MapHealthChecks("/health").AllowAnonymous();
+app.MapHealthChecks(HealthPath).AllowAnonymous();
 
 app.Run();
 

@@ -1,31 +1,35 @@
+using System.Net.Mime;
 using Microsoft.AspNetCore.Mvc;
-using ShipManagement.Core.Models;
 using ShipManagement.Core.Requests;
+using ShipManagement.Core.Responses;
 using ShipManagement.Core.Services;
 using ShipManagement.Core.Validation;
 
 namespace ShipManagement.Api.Controllers;
 
-[Route("api/v1/ships/{shipCode}/financial-reports")]
+[Route(ApiRoutes.FinancialReports)]
 public sealed class FinancialReportsController(FinancialReportService reports) : ApiControllerBase
 {
+    private const string Detail = "detail";
+    private const string Summary = "summary";
+
     /// <summary>Budget and actual values for every account, for the period and year to date.</summary>
-    [HttpGet("detail")]
-    [ProducesResponseType<FinancialReport>(StatusCodes.Status200OK, "application/json")]
-    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict, "application/problem+json")]
-    public async Task<ActionResult<FinancialReport>> GetDetail(
+    [HttpGet(Detail)]
+    [ProducesResponseType<FinancialReportResponse>(StatusCodes.Status200OK, MediaTypeNames.Application.Json)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, MediaTypeNames.Application.ProblemJson)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, MediaTypeNames.Application.ProblemJson)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict, MediaTypeNames.Application.ProblemJson)]
+    public async Task<ActionResult<FinancialReportResponse>> GetDetail(
         [ShipCode] string shipCode, [FromQuery] FinancialReportQuery query, CancellationToken cancellationToken) =>
         Ok(await reports.GetDetailAsync(shipCode, query, cancellationToken));
 
     /// <summary>The same figures for parent accounts only.</summary>
-    [HttpGet("summary")]
-    [ProducesResponseType<FinancialReport>(StatusCodes.Status200OK, "application/json")]
-    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict, "application/problem+json")]
-    public async Task<ActionResult<FinancialReport>> GetSummary(
+    [HttpGet(Summary)]
+    [ProducesResponseType<FinancialReportResponse>(StatusCodes.Status200OK, MediaTypeNames.Application.Json)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, MediaTypeNames.Application.ProblemJson)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, MediaTypeNames.Application.ProblemJson)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict, MediaTypeNames.Application.ProblemJson)]
+    public async Task<ActionResult<FinancialReportResponse>> GetSummary(
         [ShipCode] string shipCode, [FromQuery] FinancialReportQuery query, CancellationToken cancellationToken) =>
         Ok(await reports.GetSummaryAsync(shipCode, query, cancellationToken));
 }

@@ -1,5 +1,5 @@
 using ShipManagement.Core.Abstractions;
-using ShipManagement.Core.Models;
+using ShipManagement.Core.Responses;
 using ShipManagement.Core.Validation;
 using ShipManagement.Infrastructure.Data;
 
@@ -7,21 +7,21 @@ namespace ShipManagement.Infrastructure.Repositories;
 
 public sealed class FinancialReportRepository(StoredProcedureExecutor database) : IFinancialReportRepository
 {
-    public Task<FinancialReport> GetDetailAsync(
+    public Task<FinancialReportResponse> GetDetailAsync(
         string shipCode, DateOnly period, CancellationToken cancellationToken) =>
-        GetAsync("api.FinancialReport_GetDetail", shipCode, period, cancellationToken);
+        GetAsync(StoredProcedures.FinancialReport.GetDetail, shipCode, period, cancellationToken);
 
-    public Task<FinancialReport> GetSummaryAsync(
+    public Task<FinancialReportResponse> GetSummaryAsync(
         string shipCode, DateOnly period, CancellationToken cancellationToken) =>
-        GetAsync("api.FinancialReport_GetSummary", shipCode, period, cancellationToken);
+        GetAsync(StoredProcedures.FinancialReport.GetSummary, shipCode, period, cancellationToken);
 
-    private async Task<FinancialReport> GetAsync(
+    private async Task<FinancialReportResponse> GetAsync(
         string procedure, string shipCode, DateOnly period, CancellationToken cancellationToken)
     {
         var (header, lines) = await database.QueryHeaderAndRowsAsync<ReportHeader, FinancialReportLine>(
             procedure, new { ShipCode = shipCode, AccountPeriod = period }, cancellationToken);
 
-        return new FinancialReport
+        return new FinancialReportResponse
         {
             ShipCode = header.ShipCode,
             ShipName = header.ShipName,

@@ -30,16 +30,17 @@ public class ServiceTests
     [Fact]
     public async Task Creating_a_ship_upper_cases_the_code_and_trims_the_name()
     {
-        _ships.CreateAsync(Arg.Any<Ship>(), Token).Returns(call => call.Arg<Ship>());
+        var expected = new ShipInput
+        {
+            ShipCode = "SHIP09", ShipName = "Argo", FiscalYearCode = "0403", Status = ShipStatus.Inactive,
+        };
+        _ships.CreateAsync(expected, Token).Returns(TestData.Ship("SHIP09"));
 
-        var created = await ShipService().CreateAsync(
+        await ShipService().CreateAsync(
             new CreateShipRequest { Code = "ship09", Name = " Argo ", FiscalYear = "0403", Status = ShipStatus.Inactive },
             Token);
 
-        Assert.Equal("SHIP09", created.ShipCode);
-        Assert.Equal("Argo", created.ShipName);
-        Assert.Equal("0403", created.FiscalYearCode);
-        Assert.Equal(ShipStatus.Inactive, created.Status);
+        await _ships.Received(1).CreateAsync(expected, Token);
     }
 
     [Theory]
@@ -96,37 +97,37 @@ public class ServiceTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Budget_period_is_converted_to_the_first_of_the_month(bool created)
+    public async Task Setting_a_budget_passes_its_key_and_value(bool created)
     {
         var budgets = Substitute.For<IBudgetRepository>();
-        budgets.SetAsync("SHIP01", "7120000", new DateOnly(2025, 7, 1), 1500.5m, Token)
-            .Returns(new BudgetSetResult(TestData.Budget(1500.5m), created));
+        var key = new BudgetKey("SHIP01", "7120000", new DateOnly(2025, 7, 1));
+        budgets.SetAsync(key, 1500.5m, Token).Returns(new BudgetSetResult(TestData.Budget(1500.5m), created));
         var service = new BudgetService(budgets, NullLogger<BudgetService>.Instance);
 
-        var result = await service.SetAsync(
-            "SHIP01", "7120000", "2025-07", new SetBudgetRequest { Value = 1500.5m }, Token);
+        var result = await service.SetAsync(key, new SetBudgetRequest { Value = 1500.5m }, Token);
 
         Assert.Equal(created, result.Created);
         Assert.Equal(1500.5m, result.Budget.Value);
-        await budgets.Received(1).SetAsync("SHIP01", "7120000", new DateOnly(2025, 7, 1), 1500.5m, Token);
+        await budgets.Received(1).SetAsync(key, 1500.5m, Token);
     }
 
     [Fact]
-    public async Task Budget_get_list_and_delete_convert_the_period_to_the_first_of_the_month()
+    public async Task Budget_get_and_delete_pass_the_key_and_the_list_converts_the_period_to_the_first_of_the_month()
     {
         var budgets = Substitute.For<IBudgetRepository>();
         var service = new BudgetService(budgets, NullLogger<BudgetService>.Instance);
         var july = new DateOnly(2025, 7, 1);
+        var key = new BudgetKey("SHIP01", "7120000", july);
 
-        await service.GetAsync("SHIP01", "7120000", "2025-07", Token);
-        await service.DeleteAsync("SHIP01", "7120000", "2025-07", Token);
+        await service.GetAsync(key, Token);
+        await service.DeleteAsync(key, Token);
         await service.ListAsync("SHIP01", new PostingListQuery { Period = "2025-07", AccountNumber = "7120000" }, Token);
         await service.ListAsync("SHIP01", new PostingListQuery(), Token);
 
-        await budgets.Received(1).GetAsync("SHIP01", "7120000", july, Token);
-        await budgets.Received(1).DeleteAsync("SHIP01", "7120000", july, Token);
-        await budgets.Received(1).ListAsync("SHIP01", july, "7120000", new PageRequest(1, 20), Token);
-        await budgets.Received(1).ListAsync("SHIP01", null, null, new PageRequest(1, 20), Token);
+        await budgets.Received(1).GetAsync(key, Token);
+        await budgets.Received(1).DeleteAsync(key, Token);
+        await budgets.Received(1).ListAsync("SHIP01", new BudgetListFilter(july, "7120000"), new PageRequest(1, 20), Token);
+        await budgets.Received(1).ListAsync("SHIP01", new BudgetListFilter(null, null), new PageRequest(1, 20), Token);
     }
 
     [Fact]
@@ -135,7 +136,7 @@ public class ServiceTests
         var transactions = Substitute.For<IAccountTransactionRepository>();
         var service = new AccountTransactionService(transactions, NullLogger<AccountTransactionService>.Instance);
         var request = new AccountTransactionRequest { AccountNumber = "7120000", Period = "2025-07", Value = 2500m };
-        var input = new AccountTransactionInput("7120000", new DateOnly(2025, 7, 1), 2500m);
+        var input = new AccountTransactionInput { AccountNumber = "7120000", Period = new DateOnly(2025, 7, 1), Value = 2500m };
         transactions.CreateAsync("SHIP01", input, Token).Returns(TestData.Transaction());
         transactions.UpdateAsync("SHIP01", 42, input, Token).Returns(TestData.Transaction());
 
@@ -146,8 +147,10 @@ public class ServiceTests
 
         await transactions.Received(1).CreateAsync("SHIP01", input, Token);
         await transactions.Received(1).UpdateAsync("SHIP01", 42, input, Token);
-        await transactions.Received(1).ListAsync("SHIP01", new DateOnly(2025, 7, 1), "7120000", null, new PageRequest(1, 20), Token);
-        await transactions.Received(1).ListAsync("SHIP01", null, null, null, new PageRequest(1, 20), Token);
+        await transactions.Received(1).ListAsync(
+            "SHIP01", new AccountTransactionListFilter(new DateOnly(2025, 7, 1), "7120000", null), new PageRequest(1, 20), Token);
+        await transactions.Received(1).ListAsync(
+            "SHIP01", new AccountTransactionListFilter(null, null, null), new PageRequest(1, 20), Token);
     }
 
     [Theory]
@@ -159,7 +162,14 @@ public class ServiceTests
     {
         var transactions = Substitute.For<IAccountTransactionRepository>();
         var service = new AccountTransactionService(transactions, NullLogger<AccountTransactionService>.Instance);
-        var input = new AccountTransactionInput("7120000", new DateOnly(2025, 7, 1), 1m, expectedReference, expectedDescription);
+        var input = new AccountTransactionInput
+        {
+            AccountNumber = "7120000",
+            Period = new DateOnly(2025, 7, 1),
+            Value = 1m,
+            Reference = expectedReference,
+            Description = expectedDescription,
+        };
         transactions.CreateAsync("SHIP01", input, Token).Returns(TestData.Transaction());
 
         await service.CreateAsync(
@@ -172,7 +182,8 @@ public class ServiceTests
         await service.ListAsync("SHIP01", new AccountTransactionListQuery { Reference = reference }, Token);
 
         await transactions.Received(1).CreateAsync("SHIP01", input, Token);
-        await transactions.Received(1).ListAsync("SHIP01", null, null, expectedReference, new PageRequest(1, 20), Token);
+        await transactions.Received(1).ListAsync(
+            "SHIP01", new AccountTransactionListFilter(null, null, expectedReference), new PageRequest(1, 20), Token);
     }
 
     [Fact]

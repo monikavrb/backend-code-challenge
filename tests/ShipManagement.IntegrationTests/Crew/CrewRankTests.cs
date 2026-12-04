@@ -1,6 +1,6 @@
 using System.Data;
 using Dapper;
-using ShipManagement.Core.Models;
+using ShipManagement.Core.Responses;
 using ShipManagement.IntegrationTests.Support;
 
 namespace ShipManagement.IntegrationTests.Crew;
@@ -71,7 +71,7 @@ public class CrewRankTests(DatabaseFixture database)
         Assert.Equal("Cadet", Assert.Single(await ListAsync(ship)).RankName);
     }
 
-    private async Task<IReadOnlyList<CrewListItem>> ListAsync(string ship, string? sortBy = null, string? search = null)
+    private async Task<IReadOnlyList<CrewListItemResponse>> ListAsync(string ship, string? sortBy = null, string? search = null)
     {
         var parameters = new DynamicParameters(new
         {
@@ -83,7 +83,7 @@ public class CrewRankTests(DatabaseFixture database)
         parameters.Add("TotalCount", dbType: DbType.Int32, direction: ParameterDirection.Output);
 
         await using var connection = await database.OpenAsync();
-        return (await connection.QueryAsync<CrewListItem>(
+        return (await connection.QueryAsync<CrewListItemResponse>(
             "api.Crew_ListByShip", parameters, commandType: CommandType.StoredProcedure)).AsList();
     }
 }

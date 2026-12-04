@@ -1,5 +1,6 @@
 using ShipManagement.Core.Abstractions;
 using ShipManagement.Core.Models;
+using ShipManagement.Core.Responses;
 using ShipManagement.Core.Validation;
 using ShipManagement.Infrastructure.Data;
 
@@ -7,10 +8,10 @@ namespace ShipManagement.Infrastructure.Repositories;
 
 public sealed class AccountTransactionRepository(StoredProcedureExecutor database) : IAccountTransactionRepository
 {
-    public async Task<AccountTransaction> CreateAsync(
+    public async Task<AccountTransactionResponse> CreateAsync(
         string shipCode, AccountTransactionInput input, CancellationToken cancellationToken) =>
-        ToModel(await database.QuerySingleAsync<TransactionRow>(
-            "api.AccountTransaction_Create",
+        ToResponse(await database.QuerySingleAsync<TransactionRow>(
+            StoredProcedures.AccountTransaction.Create,
             new
             {
                 ShipCode = shipCode,
@@ -22,35 +23,29 @@ public sealed class AccountTransactionRepository(StoredProcedureExecutor databas
             },
             cancellationToken));
 
-    public async Task<AccountTransaction> GetByIdAsync(
+    public async Task<AccountTransactionResponse> GetByIdAsync(
         string shipCode, long transactionId, CancellationToken cancellationToken) =>
-        ToModel(await database.QuerySingleAsync<TransactionRow>(
-            "api.AccountTransaction_GetById",
+        ToResponse(await database.QuerySingleAsync<TransactionRow>(
+            StoredProcedures.AccountTransaction.GetById,
             new { ShipCode = shipCode, TransactionId = transactionId },
             cancellationToken));
 
-    public async Task<PagedResult<AccountTransaction>> ListAsync(
-        string shipCode,
-        DateOnly? period,
-        string? accountNumber,
-        string? reference,
-        PageRequest page,
-        CancellationToken cancellationToken)
+    public async Task<PagedResult<AccountTransactionResponse>> ListAsync(
+        string shipCode, AccountTransactionListFilter filter, PageRequest page, CancellationToken cancellationToken)
     {
         var rows = await database.QueryPageAsync<TransactionRow>(
-            "api.AccountTransaction_List",
-            new { ShipCode = shipCode, AccountPeriod = period, AccountNumber = accountNumber, Reference = reference },
+            StoredProcedures.AccountTransaction.List,
+            new { ShipCode = shipCode, AccountPeriod = filter.Period, filter.AccountNumber, filter.Reference },
             page,
             cancellationToken);
 
-        return new PagedResult<AccountTransaction>(
-            [.. rows.Items.Select(ToModel)], rows.PageNumber, rows.PageSize, rows.TotalCount);
+        return rows.Map(ToResponse);
     }
 
-    public async Task<AccountTransaction> UpdateAsync(
+    public async Task<AccountTransactionResponse> UpdateAsync(
         string shipCode, long transactionId, AccountTransactionInput input, CancellationToken cancellationToken) =>
-        ToModel(await database.QuerySingleAsync<TransactionRow>(
-            "api.AccountTransaction_Update",
+        ToResponse(await database.QuerySingleAsync<TransactionRow>(
+            StoredProcedures.AccountTransaction.Update,
             new
             {
                 ShipCode = shipCode,
@@ -65,11 +60,11 @@ public sealed class AccountTransactionRepository(StoredProcedureExecutor databas
 
     public Task DeleteAsync(string shipCode, long transactionId, CancellationToken cancellationToken) =>
         database.ExecuteAsync(
-            "api.AccountTransaction_Delete",
+            StoredProcedures.AccountTransaction.Delete,
             new { ShipCode = shipCode, TransactionId = transactionId },
             cancellationToken);
 
-    private static AccountTransaction ToModel(TransactionRow row) => new()
+    private static AccountTransactionResponse ToResponse(TransactionRow row) => new()
     {
         TransactionId = row.TransactionId,
         ShipCode = row.ShipCode,

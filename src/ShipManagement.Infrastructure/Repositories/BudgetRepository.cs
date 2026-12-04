@@ -2,6 +2,7 @@ using System.Data;
 using Dapper;
 using ShipManagement.Core.Abstractions;
 using ShipManagement.Core.Models;
+using ShipManagement.Core.Responses;
 using ShipManagement.Core.Validation;
 using ShipManagement.Infrastructure.Data;
 
@@ -9,50 +10,48 @@ namespace ShipManagement.Infrastructure.Repositories;
 
 public sealed class BudgetRepository(StoredProcedureExecutor database) : IBudgetRepository
 {
-    public async Task<BudgetSetResult> SetAsync(
-        string shipCode, string accountNumber, DateOnly period, decimal value, CancellationToken cancellationToken)
+    public async Task<BudgetSetResult> SetAsync(BudgetKey key, decimal value, CancellationToken cancellationToken)
     {
         var parameters = new DynamicParameters(new
         {
-            ShipCode = shipCode,
-            AccountNumber = accountNumber,
-            AccountPeriod = period,
+            key.ShipCode,
+            key.AccountNumber,
+            AccountPeriod = key.Period,
             BudgetValue = value,
         });
-        parameters.Add("Created", dbType: DbType.Boolean, direction: ParameterDirection.Output);
+        parameters.Add(
+            StoredProcedures.Parameters.Created, dbType: DbType.Boolean, direction: ParameterDirection.Output);
 
-        var row = await database.QuerySingleAsync<BudgetRow>("api.Budget_Set", parameters, cancellationToken);
+        var row = await database.QuerySingleAsync<BudgetRow>(StoredProcedures.Budget.Set, parameters, cancellationToken);
 
-        return new BudgetSetResult(ToModel(row), parameters.Get<bool>("Created"));
+        return new BudgetSetResult(ToResponse(row), parameters.Get<bool>(StoredProcedures.Parameters.Created));
     }
 
-    public async Task<Budget> GetAsync(
-        string shipCode, string accountNumber, DateOnly period, CancellationToken cancellationToken) =>
-        ToModel(await database.QuerySingleAsync<BudgetRow>(
-            "api.Budget_Get",
-            new { ShipCode = shipCode, AccountNumber = accountNumber, AccountPeriod = period },
+    public async Task<BudgetResponse> GetAsync(BudgetKey key, CancellationToken cancellationToken) =>
+        ToResponse(await database.QuerySingleAsync<BudgetRow>(
+            StoredProcedures.Budget.Get,
+            new { key.ShipCode, key.AccountNumber, AccountPeriod = key.Period },
             cancellationToken));
 
-    public async Task<PagedResult<Budget>> ListAsync(
-        string shipCode, DateOnly? period, string? accountNumber, PageRequest page, CancellationToken cancellationToken)
+    public async Task<PagedResult<BudgetResponse>> ListAsync(
+        string shipCode, BudgetListFilter filter, PageRequest page, CancellationToken cancellationToken)
     {
         var rows = await database.QueryPageAsync<BudgetRow>(
-            "api.Budget_List",
-            new { ShipCode = shipCode, AccountPeriod = period, AccountNumber = accountNumber },
+            StoredProcedures.Budget.List,
+            new { ShipCode = shipCode, AccountPeriod = filter.Period, filter.AccountNumber },
             page,
             cancellationToken);
 
-        return new PagedResult<Budget>(
-            [.. rows.Items.Select(ToModel)], rows.PageNumber, rows.PageSize, rows.TotalCount);
+        return rows.Map(ToResponse);
     }
 
-    public Task DeleteAsync(string shipCode, string accountNumber, DateOnly period, CancellationToken cancellationToken) =>
+    public Task DeleteAsync(BudgetKey key, CancellationToken cancellationToken) =>
         database.ExecuteAsync(
-            "api.Budget_Delete",
-            new { ShipCode = shipCode, AccountNumber = accountNumber, AccountPeriod = period },
+            StoredProcedures.Budget.Delete,
+            new { key.ShipCode, key.AccountNumber, AccountPeriod = key.Period },
             cancellationToken);
 
-    private static Budget ToModel(BudgetRow row) => new()
+    private static BudgetResponse ToResponse(BudgetRow row) => new()
     {
         ShipCode = row.ShipCode,
         AccountNumber = row.AccountNumber,

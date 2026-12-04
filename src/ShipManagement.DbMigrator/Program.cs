@@ -4,16 +4,25 @@ using ShipManagement.DbMigrator;
 const string DefaultConnectionString =
     @"Server=.\SQLEXPRESS;Database=ShipManagement;Integrated Security=true;TrustServerCertificate=true";
 
-if (args.Any(argument => argument is "-h" or "--help"))
-{
-    Console.WriteLine("""
-        Usage: dotnet run --project src/ShipManagement.DbMigrator -- [--seed] [--connection "<connection string>"]
+const string SeedOption = "--seed";
+const string ConnectionOption = "--connection";
+const string HelpOption = "--help";
+const string ShortHelpOption = "-h";
 
-          --seed         Also load the sample data.
-          --connection   Target database. Falls back to the SHIP_DB_CONNECTION environment
+const string ConnectionVariable = "SHIP_DB_CONNECTION";
+const string LoginVariable = "APP_DB_LOGIN";
+const string PasswordVariable = "APP_DB_PASSWORD";
+
+if (args.Any(argument => argument is ShortHelpOption or HelpOption))
+{
+    Console.WriteLine($"""
+        Usage: dotnet run --project src/ShipManagement.DbMigrator -- [{SeedOption}] [{ConnectionOption} "<connection string>"]
+
+          {SeedOption}         Also load the sample data.
+          {ConnectionOption}   Target database. Falls back to the {ConnectionVariable} environment
                          variable, then to the local SQLEXPRESS instance.
 
-        If APP_DB_LOGIN and APP_DB_PASSWORD are set, that SQL login is created and added
+        If {LoginVariable} and {PasswordVariable} are set, that SQL login is created and added
         to the execute-only application role.
         """);
     return 0;
@@ -21,13 +30,13 @@ if (args.Any(argument => argument is "-h" or "--help"))
 
 try
 {
-    var connectionString = ReadOption(args, "--connection")
-        ?? ReadEnvironment("SHIP_DB_CONNECTION")
+    var connectionString = ReadOption(args, ConnectionOption)
+        ?? ReadEnvironment(ConnectionVariable)
         ?? DefaultConnectionString;
 
-    DatabaseMigrator.Migrate(connectionString, includeSampleData: args.Contains("--seed"), new ConsoleUpgradeLog());
+    DatabaseMigrator.Migrate(connectionString, includeSampleData: args.Contains(SeedOption), new ConsoleUpgradeLog());
 
-    if (ReadEnvironment("APP_DB_LOGIN") is { } login && ReadEnvironment("APP_DB_PASSWORD") is { } password)
+    if (ReadEnvironment(LoginVariable) is { } login && ReadEnvironment(PasswordVariable) is { } password)
     {
         ApplicationLoginProvisioner.Provision(connectionString, login, password);
         Console.WriteLine("Application login is ready.");

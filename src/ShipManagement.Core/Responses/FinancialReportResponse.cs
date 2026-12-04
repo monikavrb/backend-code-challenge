@@ -1,4 +1,4 @@
-namespace ShipManagement.Core.Models;
+namespace ShipManagement.Core.Responses;
 
 /// <summary>
 /// Budget against actual for one ship and accounting period, and for the fiscal year to date.
@@ -12,7 +12,7 @@ namespace ShipManagement.Core.Models;
 /// means spending above budget (unfavourable) and a negative one spending below budget.
 /// </para>
 /// </remarks>
-public sealed class FinancialReport
+public sealed class FinancialReportResponse
 {
     public required string ShipCode { get; init; }
 

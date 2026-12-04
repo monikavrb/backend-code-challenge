@@ -1,4 +1,5 @@
 using ShipManagement.Core.Models;
+using ShipManagement.Core.Responses;
 
 namespace ShipManagement.Core.Abstractions;
 
@@ -10,6 +11,6 @@ public interface IUserShipRepository
     Task UnassignAsync(int userId, string shipCode, CancellationToken cancellationToken);
 
     /// <param name="status">Null returns assigned ships of every status.</param>
-    Task<PagedResult<Ship>> ListByUserAsync(
+    Task<PagedResult<ShipResponse>> ListByUserAsync(
         int userId, ShipStatus? status, PageRequest page, CancellationToken cancellationToken);
 }

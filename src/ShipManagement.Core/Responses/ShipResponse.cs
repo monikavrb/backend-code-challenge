@@ -1,19 +1,8 @@
-namespace ShipManagement.Core.Models;
+using ShipManagement.Core.Models;
 
-public enum ShipStatus
-{
-    Active,
-    Inactive,
-}
+namespace ShipManagement.Core.Responses;
 
-public enum ShipStatusFilter
-{
-    Active,
-    Inactive,
-    All,
-}
-
-public sealed class Ship
+public sealed class ShipResponse
 {
     public required string ShipCode { get; init; }
 

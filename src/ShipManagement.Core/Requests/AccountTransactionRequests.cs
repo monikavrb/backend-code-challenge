@@ -33,8 +33,14 @@ public sealed class AccountTransactionRequest
     [StringLength(200)]
     public string? Description { get; init; }
 
-    public AccountTransactionInput ToInput() =>
-        new(AccountNumber!, AccountPeriod.Parse(Period!), Value!.Value, OptionalText.Clean(Reference), OptionalText.Clean(Description));
+    public AccountTransactionInput ToInput() => new()
+    {
+        AccountNumber = AccountNumber!,
+        Period = AccountPeriod.Parse(Period!),
+        Value = Value!.Value,
+        Reference = OptionalText.Clean(Reference),
+        Description = OptionalText.Clean(Description),
+    };
 }
 
 public sealed class AccountTransactionListQuery : PostingListQuery

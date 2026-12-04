@@ -1,8 +1,8 @@
-using ShipManagement.Core.Models;
+using ShipManagement.Core.Responses;
 
 namespace ShipManagement.Core.Abstractions;
 
 public interface IRoleRepository
 {
-    Task<IReadOnlyList<Role>> ListAsync(CancellationToken cancellationToken);
+    Task<IReadOnlyList<RoleResponse>> ListAsync(CancellationToken cancellationToken);
 }

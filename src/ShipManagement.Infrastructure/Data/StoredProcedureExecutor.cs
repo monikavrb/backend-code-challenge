@@ -33,16 +33,22 @@ public sealed class StoredProcedureExecutor(SqlConnectionFactory connectionFacto
         string procedure, object? parameters, PageRequest page, CancellationToken cancellationToken)
     {
         var allParameters = new DynamicParameters(parameters);
-        allParameters.Add("PageNumber", page.PageNumber, DbType.Int32);
-        allParameters.Add("PageSize", page.PageSize, DbType.Int32);
-        allParameters.Add("TotalCount", dbType: DbType.Int32, direction: ParameterDirection.Output);
+        allParameters.Add(StoredProcedures.Parameters.PageNumber, page.PageNumber, DbType.Int32);
+        allParameters.Add(StoredProcedures.Parameters.PageSize, page.PageSize, DbType.Int32);
+        allParameters.Add(
+            StoredProcedures.Parameters.TotalCount, dbType: DbType.Int32, direction: ParameterDirection.Output);
 
         return RunAsync(
             async connection =>
             {
                 var rows = await connection.QueryAsync<T>(Command(procedure, allParameters, cancellationToken));
-                var totalCount = allParameters.Get<int>("TotalCount");
-                return new PagedResult<T>(rows.AsList(), page.PageNumber, page.PageSize, totalCount);
+                return new PagedResult<T>
+                {
+                    Items = rows.AsList(),
+                    PageNumber = page.PageNumber,
+                    PageSize = page.PageSize,
+                    TotalCount = allParameters.Get<int>(StoredProcedures.Parameters.TotalCount),
+                };
             },
             cancellationToken);
     }
@@ -80,7 +86,7 @@ public sealed class StoredProcedureExecutor(SqlConnectionFactory connectionFacto
         catch (SqlException exception)
         {
             var translated = SqlErrorTranslator.Translate(
-                exception.Number, exception.Class, exception.Message, exception);
+                new SqlErrorInfo(exception.Number, exception.Class, exception.Message), exception);
 
             if (translated is null)
             {

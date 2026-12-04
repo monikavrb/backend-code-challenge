@@ -13,7 +13,7 @@ public class SqlErrorTranslatorTests
     [InlineData(50409, typeof(ConflictException))]
     public void Errors_raised_by_procedures_keep_their_message(int number, Type expected)
     {
-        var translated = SqlErrorTranslator.Translate(number, severity: 16, "Readable message.", Source);
+        var translated = SqlErrorTranslator.Translate(new SqlErrorInfo(number, Severity: 16, "Readable message."), Source);
 
         Assert.IsType(expected, translated);
         Assert.Equal("Readable message.", translated!.Message);
@@ -28,7 +28,8 @@ public class SqlErrorTranslatorTests
     [InlineData(40613)]
     public void Connection_errors_become_unavailable_without_leaking_details(int number)
     {
-        var translated = SqlErrorTranslator.Translate(number, severity: 11, "Login failed for user 'secret'.", Source);
+        var translated = SqlErrorTranslator.Translate(
+            new SqlErrorInfo(number, Severity: 11, "Login failed for user 'secret'."), Source);
 
         Assert.IsType<DatabaseUnavailableException>(translated);
         Assert.DoesNotContain("secret", translated.Message);
@@ -37,7 +38,7 @@ public class SqlErrorTranslatorTests
     [Fact]
     public void Fatal_severity_becomes_unavailable() =>
         Assert.IsType<DatabaseUnavailableException>(
-            SqlErrorTranslator.Translate(number: 12345, severity: 20, "Broken.", Source));
+            SqlErrorTranslator.Translate(new SqlErrorInfo(Number: 12345, Severity: 20, "Broken."), Source));
 
     [Theory]
     [InlineData(208)]
@@ -46,5 +47,5 @@ public class SqlErrorTranslatorTests
     [InlineData(2627)]
     [InlineData(8134)]
     public void Other_errors_are_not_translated(int number) =>
-        Assert.Null(SqlErrorTranslator.Translate(number, severity: 16, "Internal detail.", Source));
+        Assert.Null(SqlErrorTranslator.Translate(new SqlErrorInfo(number, Severity: 16, "Internal detail."), Source));
 }
