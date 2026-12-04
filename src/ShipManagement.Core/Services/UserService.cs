@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using ShipManagement.Core.Abstractions;
 using ShipManagement.Core.Models;
 using ShipManagement.Core.Requests;
+using ShipManagement.Core.Responses;
 
 namespace ShipManagement.Core.Services;
 
@@ -10,17 +11,17 @@ public sealed partial class UserService(
     IUserShipRepository userShips,
     ILogger<UserService> logger)
 {
-    public async Task<User> CreateAsync(CreateUserRequest request, CancellationToken cancellationToken)
+    public async Task<UserResponse> CreateAsync(CreateUserRequest request, CancellationToken cancellationToken)
     {
         var user = await users.CreateAsync(request.Name!.Trim(), request.RoleId!.Value, cancellationToken);
         LogUserCreated(user.UserId, user.RoleName);
         return user;
     }
 
-    public Task<User> GetByIdAsync(int userId, CancellationToken cancellationToken) =>
+    public Task<UserResponse> GetByIdAsync(int userId, CancellationToken cancellationToken) =>
         users.GetByIdAsync(userId, cancellationToken);
 
-    public Task<PagedResult<User>> ListAsync(PageQuery query, CancellationToken cancellationToken) =>
+    public Task<PagedResult<UserResponse>> ListAsync(PageQuery query, CancellationToken cancellationToken) =>
         users.ListAsync(query.ToPageRequest(), cancellationToken);
 
     /// <returns>True when the assignment is new, false when it already existed.</returns>
@@ -42,7 +43,7 @@ public sealed partial class UserService(
         LogShipUnassigned(shipCode, userId);
     }
 
-    public Task<PagedResult<Ship>> ListShipsAsync(
+    public Task<PagedResult<ShipResponse>> ListShipsAsync(
         int userId, ShipListQuery query, CancellationToken cancellationToken) =>
         userShips.ListByUserAsync(userId, query.Status.ToStatus(), query.ToPageRequest(), cancellationToken);
 

@@ -201,7 +201,9 @@ public class ValidationTests
     [InlineData(20, 20, 1)]
     [InlineData(21, 20, 2)]
     public void Total_pages_rounds_up(int totalCount, int pageSize, int expected) =>
-        Assert.Equal(expected, new PagedResult<int>([], 1, pageSize, totalCount).TotalPages);
+        Assert.Equal(
+            expected,
+            new PagedResult<int> { Items = [], PageNumber = 1, PageSize = pageSize, TotalCount = totalCount }.TotalPages);
 
     private static List<string> InvalidMembers(object instance)
     {

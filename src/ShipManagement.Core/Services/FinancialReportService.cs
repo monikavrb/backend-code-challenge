@@ -1,7 +1,7 @@
 using Microsoft.Extensions.Logging;
 using ShipManagement.Core.Abstractions;
-using ShipManagement.Core.Models;
 using ShipManagement.Core.Requests;
+using ShipManagement.Core.Responses;
 using ShipManagement.Core.Validation;
 
 namespace ShipManagement.Core.Services;
@@ -10,7 +10,7 @@ public sealed partial class FinancialReportService(
     IFinancialReportRepository reports,
     ILogger<FinancialReportService> logger)
 {
-    public async Task<FinancialReport> GetDetailAsync(
+    public async Task<FinancialReportResponse> GetDetailAsync(
         string shipCode, FinancialReportQuery query, CancellationToken cancellationToken)
     {
         var report = await reports.GetDetailAsync(shipCode, AccountPeriod.Parse(query.Period!), cancellationToken);
@@ -18,7 +18,7 @@ public sealed partial class FinancialReportService(
         return report;
     }
 
-    public async Task<FinancialReport> GetSummaryAsync(
+    public async Task<FinancialReportResponse> GetSummaryAsync(
         string shipCode, FinancialReportQuery query, CancellationToken cancellationToken)
     {
         var report = await reports.GetSummaryAsync(shipCode, AccountPeriod.Parse(query.Period!), cancellationToken);

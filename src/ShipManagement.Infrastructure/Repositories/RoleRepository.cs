@@ -1,11 +1,11 @@
 using ShipManagement.Core.Abstractions;
-using ShipManagement.Core.Models;
+using ShipManagement.Core.Responses;
 using ShipManagement.Infrastructure.Data;
 
 namespace ShipManagement.Infrastructure.Repositories;
 
 public sealed class RoleRepository(StoredProcedureExecutor database) : IRoleRepository
 {
-    public Task<IReadOnlyList<Role>> ListAsync(CancellationToken cancellationToken) =>
-        database.QueryListAsync<Role>("api.Role_List", parameters: null, cancellationToken);
+    public Task<IReadOnlyList<RoleResponse>> ListAsync(CancellationToken cancellationToken) =>
+        database.QueryListAsync<RoleResponse>("api.Role_List", parameters: null, cancellationToken);
 }

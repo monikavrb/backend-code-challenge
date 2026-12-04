@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using ShipManagement.Core.Models;
 using ShipManagement.Core.Requests;
+using ShipManagement.Core.Responses;
 using ShipManagement.Core.Services;
 using ShipManagement.Core.Validation;
 
@@ -15,10 +16,10 @@ public sealed class AccountTransactionsController(AccountTransactionService tran
 {
     /// <summary>Posts a transaction to a child account.</summary>
     [HttpPost]
-    [ProducesResponseType<AccountTransaction>(StatusCodes.Status201Created, "application/json")]
+    [ProducesResponseType<AccountTransactionResponse>(StatusCodes.Status201Created, "application/json")]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
-    public async Task<ActionResult<AccountTransaction>> Create(
+    public async Task<ActionResult<AccountTransactionResponse>> Create(
         [ShipCode] string shipCode, AccountTransactionRequest request, CancellationToken cancellationToken)
     {
         var transaction = await transactions.CreateAsync(shipCode, request, cancellationToken);
@@ -30,19 +31,19 @@ public sealed class AccountTransactionsController(AccountTransactionService tran
 
     /// <summary>Lists a ship's transactions, optionally only one period, account or reference.</summary>
     [HttpGet]
-    [ProducesResponseType<PagedResult<AccountTransaction>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<PagedResult<AccountTransactionResponse>>(StatusCodes.Status200OK, "application/json")]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
-    public async Task<ActionResult<PagedResult<AccountTransaction>>> List(
+    public async Task<ActionResult<PagedResult<AccountTransactionResponse>>> List(
         [ShipCode] string shipCode, [FromQuery] AccountTransactionListQuery query, CancellationToken cancellationToken) =>
         Ok(await transactions.ListAsync(shipCode, query, cancellationToken));
 
     /// <summary>Gets one transaction.</summary>
     [HttpGet("{transactionId:long}")]
-    [ProducesResponseType<AccountTransaction>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<AccountTransactionResponse>(StatusCodes.Status200OK, "application/json")]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
-    public async Task<ActionResult<AccountTransaction>> GetById(
+    public async Task<ActionResult<AccountTransactionResponse>> GetById(
         [ShipCode] string shipCode, long transactionId, CancellationToken cancellationToken) =>
         Ok(await transactions.GetByIdAsync(shipCode, transactionId, cancellationToken));
 
@@ -53,10 +54,10 @@ public sealed class AccountTransactionsController(AccountTransactionService tran
     /// transaction and post it to the other ship.
     /// </remarks>
     [HttpPut("{transactionId:long}")]
-    [ProducesResponseType<AccountTransaction>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<AccountTransactionResponse>(StatusCodes.Status200OK, "application/json")]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
-    public async Task<ActionResult<AccountTransaction>> Update(
+    public async Task<ActionResult<AccountTransactionResponse>> Update(
         [ShipCode] string shipCode,
         long transactionId,
         AccountTransactionRequest request,

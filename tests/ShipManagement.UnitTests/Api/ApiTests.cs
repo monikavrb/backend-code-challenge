@@ -8,6 +8,7 @@ using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using ShipManagement.Core.Exceptions;
 using ShipManagement.Core.Models;
+using ShipManagement.Core.Responses;
 
 namespace ShipManagement.UnitTests.Api;
 
@@ -80,7 +81,11 @@ public sealed class ApiTests : IDisposable
     public async Task Listing_roles_returns_ids_and_names()
     {
         _factory.Roles.ListAsync(Arg.Any<CancellationToken>())
-            .Returns([new Role { RoleId = 5, RoleName = "Accountant" }, new Role { RoleId = 1, RoleName = "Administrator" }]);
+            .Returns(
+            [
+                new RoleResponse { RoleId = 5, RoleName = "Accountant" },
+                new RoleResponse { RoleId = 1, RoleName = "Administrator" },
+            ]);
 
         var roles = await _client.GetFromJsonAsync<JsonElement>("/api/v1/roles", Token);
 
@@ -156,7 +161,7 @@ public sealed class ApiTests : IDisposable
     public async Task Listing_users_passes_the_page_through()
     {
         _factory.Users.ListAsync(new PageRequest(2, 5), Arg.Any<CancellationToken>())
-            .Returns(new PagedResult<User>([TestData.User()], 2, 5, 6));
+            .Returns(new PagedResult<UserResponse> { Items = [TestData.User()], PageNumber = 2, PageSize = 5, TotalCount = 6 });
 
         var page = await _client.GetFromJsonAsync<JsonElement>("/api/v1/users?pageNumber=2&pageSize=5", Token);
 
@@ -170,7 +175,11 @@ public sealed class ApiTests : IDisposable
     [Fact]
     public async Task Creating_a_ship_returns_201_and_defaults_to_active()
     {
-        _factory.Ships.CreateAsync(Arg.Any<Ship>(), Arg.Any<CancellationToken>()).Returns(call => call.Arg<Ship>());
+        var expected = new ShipInput
+        {
+            ShipCode = "SHIP09", ShipName = "Argo", FiscalYearCode = "0403", Status = ShipStatus.Active,
+        };
+        _factory.Ships.CreateAsync(expected, Arg.Any<CancellationToken>()).Returns(TestData.Ship("SHIP09"));
 
         var response = await _client.PostAsJsonAsync(
             "/api/v1/ships", new { code = "ship09", name = "Argo", fiscalYear = "0403" }, Token);
@@ -179,6 +188,7 @@ public sealed class ApiTests : IDisposable
         Assert.EndsWith("/api/v1/ships/SHIP09", response.Headers.Location?.ToString());
         var ship = await response.Content.ReadFromJsonAsync<JsonElement>(Token);
         Assert.Equal("Active", ship.GetProperty("status").GetString());
+        await _factory.Ships.Received(1).CreateAsync(expected, Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -284,12 +294,15 @@ public sealed class ApiTests : IDisposable
 
     // Budgets
 
+    // The key the route /SHIP01/budgets/7120000/2025-07 must be converted to.
+    private static readonly BudgetKey JulyBudget = new("SHIP01", "7120000", new DateOnly(2025, 7, 1));
+
     [Theory]
     [InlineData(true, HttpStatusCode.Created)]
     [InlineData(false, HttpStatusCode.OK)]
     public async Task Setting_a_budget_is_201_when_new_and_200_when_replaced(bool created, HttpStatusCode expected)
     {
-        _factory.Budgets.SetAsync("SHIP01", "7120000", new DateOnly(2025, 7, 1), 1500.5m, Arg.Any<CancellationToken>())
+        _factory.Budgets.SetAsync(JulyBudget, 1500.5m, Arg.Any<CancellationToken>())
             .Returns(new BudgetSetResult(TestData.Budget(1500.5m), created));
 
         var response = await _client.PutAsync(
@@ -335,8 +348,7 @@ public sealed class ApiTests : IDisposable
     [Fact]
     public async Task Getting_and_deleting_a_budget_use_its_account_and_period()
     {
-        _factory.Budgets.GetAsync("SHIP01", "7120000", new DateOnly(2025, 7, 1), Arg.Any<CancellationToken>())
-            .Returns(TestData.Budget(1500.5m));
+        _factory.Budgets.GetAsync(JulyBudget, Arg.Any<CancellationToken>()).Returns(TestData.Budget(1500.5m));
 
         var get = await _client.GetAsync("/api/v1/ships/SHIP01/budgets/7120000/2025-07", Token);
         var delete = await _client.DeleteAsync("/api/v1/ships/SHIP01/budgets/7120000/2025-07", Token);
@@ -344,14 +356,17 @@ public sealed class ApiTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, get.StatusCode);
         Assert.Equal(1500.5m, (await get.Content.ReadFromJsonAsync<JsonElement>(Token)).GetProperty("value").GetDecimal());
         Assert.Equal(HttpStatusCode.NoContent, delete.StatusCode);
-        await _factory.Budgets.Received(1).DeleteAsync("SHIP01", "7120000", new DateOnly(2025, 7, 1), Arg.Any<CancellationToken>());
+        await _factory.Budgets.Received(1).DeleteAsync(JulyBudget, Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task Budget_list_binds_every_option()
     {
         _factory.Budgets.ListAsync(
-                "SHIP01", new DateOnly(2025, 7, 1), "7120000", new PageRequest(2, 5), Arg.Any<CancellationToken>())
+                "SHIP01",
+                new BudgetListFilter(new DateOnly(2025, 7, 1), "7120000"),
+                new PageRequest(2, 5),
+                Arg.Any<CancellationToken>())
             .Returns(TestData.Page(TestData.Budget(1m)));
 
         var page = await _client.GetFromJsonAsync<JsonElement>(
@@ -363,7 +378,8 @@ public sealed class ApiTests : IDisposable
     [Fact]
     public async Task Budget_list_filters_are_optional()
     {
-        _factory.Budgets.ListAsync("SHIP01", null, null, new PageRequest(1, 20), Arg.Any<CancellationToken>())
+        _factory.Budgets.ListAsync(
+                "SHIP01", new BudgetListFilter(null, null), new PageRequest(1, 20), Arg.Any<CancellationToken>())
             .Returns(TestData.Page(TestData.Budget(1m)));
 
         var page = await _client.GetFromJsonAsync<JsonElement>("/api/v1/ships/SHIP01/budgets", Token);
@@ -403,7 +419,9 @@ public sealed class ApiTests : IDisposable
     public async Task Posting_a_transaction_returns_201_with_its_location()
     {
         _factory.Transactions.CreateAsync(
-                "SHIP01", new AccountTransactionInput("7120000", new DateOnly(2025, 7, 1), 2500m), Arg.Any<CancellationToken>())
+                "SHIP01",
+                new AccountTransactionInput { AccountNumber = "7120000", Period = new DateOnly(2025, 7, 1), Value = 2500m },
+                Arg.Any<CancellationToken>())
             .Returns(TestData.Transaction(42));
 
         var response = await _client.PostAsync(
@@ -422,7 +440,14 @@ public sealed class ApiTests : IDisposable
     {
         _factory.Transactions.CreateAsync(
                 "SHIP01",
-                new AccountTransactionInput("7120000", new DateOnly(2025, 7, 1), 2500m, "INV-2025-0713", "Crew award July"),
+                new AccountTransactionInput
+                {
+                    AccountNumber = "7120000",
+                    Period = new DateOnly(2025, 7, 1),
+                    Value = 2500m,
+                    Reference = "INV-2025-0713",
+                    Description = "Crew award July",
+                },
                 Arg.Any<CancellationToken>())
             .Returns(TestData.Transaction(42, reference: "INV-2025-0713", description: "Crew award July"));
 
@@ -441,7 +466,10 @@ public sealed class ApiTests : IDisposable
     public async Task Transaction_list_binds_every_option()
     {
         _factory.Transactions.ListAsync(
-                "SHIP01", new DateOnly(2025, 7, 1), "7120000", "INV-1", new PageRequest(2, 5), Arg.Any<CancellationToken>())
+                "SHIP01",
+                new AccountTransactionListFilter(new DateOnly(2025, 7, 1), "7120000", "INV-1"),
+                new PageRequest(2, 5),
+                Arg.Any<CancellationToken>())
             .Returns(TestData.Page(TestData.Transaction()));
 
         var page = await _client.GetFromJsonAsync<JsonElement>(
@@ -453,7 +481,8 @@ public sealed class ApiTests : IDisposable
     [Fact]
     public async Task Transaction_list_filters_are_optional()
     {
-        _factory.Transactions.ListAsync("SHIP01", null, null, null, new PageRequest(1, 20), Arg.Any<CancellationToken>())
+        _factory.Transactions.ListAsync(
+                "SHIP01", new AccountTransactionListFilter(null, null, null), new PageRequest(1, 20), Arg.Any<CancellationToken>())
             .Returns(TestData.Page(TestData.Transaction()));
 
         var page = await _client.GetFromJsonAsync<JsonElement>(Transactions, Token);
@@ -466,7 +495,10 @@ public sealed class ApiTests : IDisposable
     {
         _factory.Transactions.GetByIdAsync("SHIP01", 42, Arg.Any<CancellationToken>()).Returns(TestData.Transaction(42));
         _factory.Transactions.UpdateAsync(
-                "SHIP01", 42, new AccountTransactionInput("7135000", new DateOnly(2025, 6, 1), 2000m), Arg.Any<CancellationToken>())
+                "SHIP01",
+                42,
+                new AccountTransactionInput { AccountNumber = "7135000", Period = new DateOnly(2025, 6, 1), Value = 2000m },
+                Arg.Any<CancellationToken>())
             .Returns(TestData.Transaction(42, 2000m));
 
         var get = await _client.GetAsync($"{Transactions}/42", Token);
@@ -537,7 +569,7 @@ public sealed class ApiTests : IDisposable
     [Fact]
     public async Task A_budget_with_trailing_zeros_is_accepted()
     {
-        _factory.Budgets.SetAsync("SHIP01", "7120000", new DateOnly(2025, 7, 1), 1.5m, Arg.Any<CancellationToken>())
+        _factory.Budgets.SetAsync(JulyBudget, 1.5m, Arg.Any<CancellationToken>())
             .Returns(new BudgetSetResult(TestData.Budget(1.5m), Created: true));
 
         var response = await _client.PutAsync(

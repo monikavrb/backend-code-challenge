@@ -1,24 +1,6 @@
-namespace ShipManagement.Core.Models;
+namespace ShipManagement.Core.Responses;
 
-public enum CrewSortField
-{
-    RankName,
-    CrewMemberId,
-    FirstName,
-    LastName,
-    Age,
-    Nationality,
-    SignOnDate,
-    Status,
-}
-
-public enum SortDirection
-{
-    Asc,
-    Desc,
-}
-
-public sealed class CrewListItem
+public sealed class CrewListItemResponse
 {
     public required string RankName { get; init; }
 
@@ -40,6 +22,3 @@ public sealed class CrewListItem
     /// <summary>Onboard or Relief Due.</summary>
     public required string Status { get; init; }
 }
-
-/// <summary>Search and ordering options. A null sort field orders by rank seniority.</summary>
-public sealed record CrewListFilter(CrewSortField? SortBy, SortDirection SortDirection, string? Search);

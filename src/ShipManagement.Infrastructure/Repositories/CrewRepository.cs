@@ -1,14 +1,15 @@
 using ShipManagement.Core.Abstractions;
 using ShipManagement.Core.Models;
+using ShipManagement.Core.Responses;
 using ShipManagement.Infrastructure.Data;
 
 namespace ShipManagement.Infrastructure.Repositories;
 
 public sealed class CrewRepository(StoredProcedureExecutor database) : ICrewRepository
 {
-    public Task<PagedResult<CrewListItem>> ListByShipAsync(
+    public Task<PagedResult<CrewListItemResponse>> ListByShipAsync(
         string shipCode, CrewListFilter filter, PageRequest page, CancellationToken cancellationToken) =>
-        database.QueryPageAsync<CrewListItem>(
+        database.QueryPageAsync<CrewListItemResponse>(
             "api.Crew_ListByShip",
             new
             {

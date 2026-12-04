@@ -1,6 +1,6 @@
 using System.Data;
 using Dapper;
-using ShipManagement.Core.Models;
+using ShipManagement.Core.Responses;
 using ShipManagement.IntegrationTests.Support;
 
 namespace ShipManagement.IntegrationTests.Finance;

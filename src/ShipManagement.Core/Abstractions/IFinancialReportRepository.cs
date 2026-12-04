@@ -1,10 +1,10 @@
-using ShipManagement.Core.Models;
+using ShipManagement.Core.Responses;
 
 namespace ShipManagement.Core.Abstractions;
 
 public interface IFinancialReportRepository
 {
-    Task<FinancialReport> GetDetailAsync(string shipCode, DateOnly period, CancellationToken cancellationToken);
+    Task<FinancialReportResponse> GetDetailAsync(string shipCode, DateOnly period, CancellationToken cancellationToken);
 
-    Task<FinancialReport> GetSummaryAsync(string shipCode, DateOnly period, CancellationToken cancellationToken);
+    Task<FinancialReportResponse> GetSummaryAsync(string shipCode, DateOnly period, CancellationToken cancellationToken);
 }

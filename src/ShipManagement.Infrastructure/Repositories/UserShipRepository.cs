@@ -2,6 +2,7 @@ using System.Data;
 using Dapper;
 using ShipManagement.Core.Abstractions;
 using ShipManagement.Core.Models;
+using ShipManagement.Core.Responses;
 using ShipManagement.Infrastructure.Data;
 
 namespace ShipManagement.Infrastructure.Repositories;
@@ -22,9 +23,9 @@ public sealed class UserShipRepository(StoredProcedureExecutor database) : IUser
         database.ExecuteAsync(
             "api.UserShip_Unassign", new { UserId = userId, ShipCode = shipCode }, cancellationToken);
 
-    public Task<PagedResult<Ship>> ListByUserAsync(
+    public Task<PagedResult<ShipResponse>> ListByUserAsync(
         int userId, ShipStatus? status, PageRequest page, CancellationToken cancellationToken) =>
-        database.QueryPageAsync<Ship>(
+        database.QueryPageAsync<ShipResponse>(
             "api.UserShip_ListByUser",
             new { UserId = userId, Status = status?.ToString() },
             page,

@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using ShipManagement.Core.Models;
 using ShipManagement.Core.Requests;
+using ShipManagement.Core.Responses;
 using ShipManagement.Core.Services;
 using ShipManagement.Core.Validation;
 
@@ -15,9 +16,9 @@ public sealed class UsersController(UserService users) : ApiControllerBase
     /// <c>GET /api/v1/roles</c>. An id that matches no role returns 400.
     /// </remarks>
     [HttpPost]
-    [ProducesResponseType<User>(StatusCodes.Status201Created, "application/json")]
+    [ProducesResponseType<UserResponse>(StatusCodes.Status201Created, "application/json")]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
-    public async Task<ActionResult<User>> Create(CreateUserRequest request, CancellationToken cancellationToken)
+    public async Task<ActionResult<UserResponse>> Create(CreateUserRequest request, CancellationToken cancellationToken)
     {
         var user = await users.CreateAsync(request, cancellationToken);
         return CreatedAtAction(nameof(GetById), new { userId = user.UserId }, user);
@@ -25,27 +26,27 @@ public sealed class UsersController(UserService users) : ApiControllerBase
 
     /// <summary>Lists users.</summary>
     [HttpGet]
-    [ProducesResponseType<PagedResult<User>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<PagedResult<UserResponse>>(StatusCodes.Status200OK, "application/json")]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
-    public async Task<ActionResult<PagedResult<User>>> List(
+    public async Task<ActionResult<PagedResult<UserResponse>>> List(
         [FromQuery] PageQuery query, CancellationToken cancellationToken) =>
         Ok(await users.ListAsync(query, cancellationToken));
 
     /// <summary>Gets one user.</summary>
     [HttpGet("{userId:int}")]
-    [ProducesResponseType<User>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<UserResponse>(StatusCodes.Status200OK, "application/json")]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
-    public async Task<ActionResult<User>> GetById(int userId, CancellationToken cancellationToken) =>
+    public async Task<ActionResult<UserResponse>> GetById(int userId, CancellationToken cancellationToken) =>
         Ok(await users.GetByIdAsync(userId, cancellationToken));
 
     /// <summary>
     /// Lists the ships assigned to a user, of every status, or only Active or Inactive ones with <c>status</c>.
     /// </summary>
     [HttpGet("{userId:int}/ships")]
-    [ProducesResponseType<PagedResult<Ship>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<PagedResult<ShipResponse>>(StatusCodes.Status200OK, "application/json")]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
-    public async Task<ActionResult<PagedResult<Ship>>> ListShips(
+    public async Task<ActionResult<PagedResult<ShipResponse>>> ListShips(
         int userId, [FromQuery] ShipListQuery query, CancellationToken cancellationToken) =>
         Ok(await users.ListShipsAsync(userId, query, cancellationToken));
 

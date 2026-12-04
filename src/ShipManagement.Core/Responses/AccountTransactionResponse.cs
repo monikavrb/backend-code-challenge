@@ -1,10 +1,10 @@
-namespace ShipManagement.Core.Models;
+namespace ShipManagement.Core.Responses;
 
 /// <summary>
 /// One actual amount posted to a child account. A month may hold several transactions for the
 /// same account; the reports add them up.
 /// </summary>
-public sealed class AccountTransaction
+public sealed class AccountTransactionResponse
 {
     public required long TransactionId { get; init; }
 
@@ -23,13 +23,3 @@ public sealed class AccountTransaction
     /// <summary>Optional free text.</summary>
     public string? Description { get; init; }
 }
-
-/// <summary>The values a transaction is created or corrected with.</summary>
-/// <param name="Reference">Trimmed; null when none was given.</param>
-/// <param name="Description">Trimmed; null when none was given.</param>
-public sealed record AccountTransactionInput(
-    string AccountNumber,
-    DateOnly Period,
-    decimal Value,
-    string? Reference = null,
-    string? Description = null);

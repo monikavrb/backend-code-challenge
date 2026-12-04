@@ -41,8 +41,13 @@ public sealed class StoredProcedureExecutor(SqlConnectionFactory connectionFacto
             async connection =>
             {
                 var rows = await connection.QueryAsync<T>(Command(procedure, allParameters, cancellationToken));
-                var totalCount = allParameters.Get<int>("TotalCount");
-                return new PagedResult<T>(rows.AsList(), page.PageNumber, page.PageSize, totalCount);
+                return new PagedResult<T>
+                {
+                    Items = rows.AsList(),
+                    PageNumber = page.PageNumber,
+                    PageSize = page.PageSize,
+                    TotalCount = allParameters.Get<int>("TotalCount"),
+                };
             },
             cancellationToken);
     }
@@ -80,7 +85,7 @@ public sealed class StoredProcedureExecutor(SqlConnectionFactory connectionFacto
         catch (SqlException exception)
         {
             var translated = SqlErrorTranslator.Translate(
-                exception.Number, exception.Class, exception.Message, exception);
+                new SqlErrorInfo(exception.Number, exception.Class, exception.Message), exception);
 
             if (translated is null)
             {
