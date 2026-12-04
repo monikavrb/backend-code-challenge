@@ -1,0 +1,52 @@
+name: ship-management
+
+services:
+  sql:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Express
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?Copy .env.example to .env and set the values}
+    ports:
+      # Not 1433, so a SQL Server already installed on this machine is not in the way.
+      - "127.0.0.1:14333:1433"
+    volumes:
+      - sql-data:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 15s
+
+  migrator:
+    build:
+      context: .
+      target: migrator
+    command: ["--seed"]
+    environment:
+      SHIP_DB_CONNECTION: Server=sql;Database=ShipManagement;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=true
+      APP_DB_LOGIN: ship_api
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Copy .env.example to .env and set the values}
+    depends_on:
+      sql:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build:
+      context: .
+      target: api
+    environment:
+      # An execute-only login: it can call the api procedures and cannot read any table.
+      ConnectionStrings__ShipManagement: Server=sql;Database=ShipManagement;User Id=ship_api;Password=${APP_DB_PASSWORD};TrustServerCertificate=true
+      Authentication__ApiKey: ${API_KEY:?Copy .env.example to .env and set the values}
+      Swagger__Enabled: "true"
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      migrator:
+        condition: service_completed_successfully
+
+volumes:
+  sql-data:

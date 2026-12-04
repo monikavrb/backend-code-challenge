@@ -1,232 +1,214 @@
-# AE Backend Code Challenge
+# Ship Management backend
 
-## Objective
+SQL Server database and C# REST API for ships, crew and financial reporting.
+The original brief is in [docs/CHALLENGE.md](docs/CHALLENGE.md) and the data model in [docs/ERD.md](docs/ERD.md).
 
-This challenge assesses your ability to design and implement a backend solution that includes:
+## Quick start
+There are two ways to run this challange, using docker or using dotnet run
 
-- Designing a SQL Server database schema and stored procedures using T-SQL  
-- Building REST APIs in C# that consume those stored procedures  
-- Implementing features around ship management, crew, and financial reporting  
+### Using Docker
 
-**Tech stack requirements:**  
-- Database: SQL Server
-- Backend: C#  
-- Testing: xUnit  
-- Database access via stored procedures only
+Needs Docker only.
 
----
+```bash
+cp .env.example .env        # then replace the values
+docker compose up --build
+```
 
-## Domain Model & Business Rules
+Open <http://localhost:8080/swagger>, choose **Authorize** and enter the `API_KEY` from `.env`.
+SQL Server is reachable from the host at `127.0.0.1,14333`. 
 
-The challenge models a ship management system with these main entities:
+Remove everything, including the data, with `docker compose down --volumes`.
 
-### Ship
+### Using Local
 
-Each ship has a unique code, a name, and has assigned fiscal year code determining its accounting period — for example, `"0112"` means the fiscal year runs from January to December, while `"0403"` means the fiscal year starts in April and ends in March the following year. The status of a ship indicates whether it is currently active or inactive in service. Only active ships should be considered in operational queries and reports.
+Needs the .NET SDK 10 or later and SQL Server 2019 or later (Express is enough).
 
-### Crew
+```bash
+dotnet run --project src/ShipManagement.DbMigrator -- --seed
+dotnet run --project src/ShipManagement.Api
+```
 
-Each ship maintains a roster of crew members. A crew member is identified by a unique ID and has personal details such as name, nationality, birth date, and rank. Ranks follow a standard maritime classification (e.g., Master, Chief Engineer, Chief Officer), and typically only one crew member holds each rank on board during a contract. [^1]
+Open <http://localhost:5080/swagger>. The development key is `local-development-key-only`.
+The default server is `.\SQLEXPRESS` with Windows authentication. To use another one, set the same connection string in both places:
 
-Crew service history is recorded per ship and includes contract periods represented by key dates: Sign On Date (when the crew member joins the ship), Sign Off Date (when they leave), and End of Contract Date (the scheduled end of their contract). These dates determine the crew member’s current status relative to the ship:
+| For | Setting |
+|---|---|
+| Migrator | `--connection "<connection string>"` or `SHIP_DB_CONNECTION` |
+| API | `ConnectionStrings__ShipManagement` |
 
-- A crew member with a Sign On Date in the past, no Sign Off Date, and an End of Contract Date not yet passed is considered **Onboard**.
-- If the Sign On Date is in the future, the crew member is **Planned** to join.
-- If a crew member has no Sign Off Date, but the current date is more than 30 days past their End of Contract Date, their status is **Relief Due**.
-- If the Sign Off Date is set, the crew member’s service is considered complete (**Signed Off**).
+Outside development the API key comes from `Authentication__ApiKey` (16 characters or more). The API does not start without it.
 
-### User and Ship Assignment
+The scripts in `database/` can also be run by hand in folder and file order, for example in SSMS, against an empty database.
 
-Users of the system represent application users who can be assigned to one or more ships. Each user has a name and role within the system. Users can view the ships they are assigned to. The relationship between users and ships is many-to-many, allowing for flexible assignment scenarios.
+### Tests
 
-### Financial Data and Accounting
+```bash
+dotnet test --solution ShipManagement.slnx
+```
 
-Each ship has associated financial data aligned with its fiscal year settings. The financial data includes budgeted amounts and actual transaction values, organized by accounting periods (monthly) and account numbers from a hierarchical Chart of Accounts (COA). Accounts can be parent (summary) or child (detail) types, forming a tree-like structure. [^2]
+Integration tests need a SQL Server. They create a database named `ShipManagement_Test_<guid>` and drop it afterwards.
+Set `TEST_SQL_CONNECTION` to use a server other than `.\SQLEXPRESS`. If the server cannot be reached the tests fail; they are never skipped.
 
-Budgets and actuals are recorded for child accounts, and parent account values should be computed by aggregating their child accounts. Budget and actual data may include zero values, always non-negative values, and are stored for specific ship codes, account numbers, and accounting periods. Year-to-date (YTD) calculations must respect each ship’s fiscal year settings, summing values from the start of the fiscal year to the selected period.
+## API
 
----
+Every route except `/health` and Swagger needs an `X-Api-Key` header. Lists, except roles, are paged with `pageNumber` and `pageSize` (20 by default, 100 at most). Periods are written `yyyy-MM`, for example `2025-07`.
 
-## Sample Data
+### Roles ([RolesController](src/ShipManagement.Api/Controllers/RolesController.cs))
 
-### ships
+This endpoint added in case we need to create a user, create a user needs a valid role id
 
-| Code   | Name             | FiscalYear | Status  |
-|--------|------------------|------------|---------|
-| SHIP01 | Flying Dutchman   | 0112       | Active  |
-| SHIP02 | Thousand Sunny   | 0403       | Active  |
+| Method | Route | Result |
+|---|---|---|
+| GET | `/api/v1/roles` | 200 |
 
-### Crew Members
+### Users ([UsersController](src/ShipManagement.Api/Controllers/UsersController.cs))
 
-| CrewMemberId | FirstName | LastName | BirthDate  | Nationality |
-|--------------|-----------|----------|------------|-------------|
-| CREW001      | Soka      | Philip   | 1980-07-30 | Greek       |
-| CREW002      | Masteros  | Philip   | 1980-07-30 | Greek       |
+| Method | Route | Result |
+|---|---|---|
+| POST | `/api/v1/users` with `{ "name": "...", "roleId": 2 }` | 201 |
+| GET | `/api/v1/users` | 200 |
+| GET | `/api/v1/users/{userId}` | 200 |
+| GET | `/api/v1/users/{userId}/ships?status=` | 200 |
+| PUT | `/api/v1/users/{userId}/ships/{shipCode}` | 201, or 204 if already assigned |
+| DELETE | `/api/v1/users/{userId}/ships/{shipCode}` | 204 |
 
-### Crew Service History
+A user's ships show every status unless `status=Active` or `status=Inactive` is given.
 
-| CrewMemberId | Rank           | ShipCode | SignOnDate | SignOffDate | EndOfContractDate |
-|--------------|----------------|----------|------------|-------------|-------------------|
-| CREW001      | Master         | SHIP01   | 2025-04-05 | NULL        | 2025-07-05        |
-| CREW002      | Chief Engineer | SHIP01   | 2025-04-04 | NULL        | 2025-07-04        |
+### Ships ([ShipsController](src/ShipManagement.Api/Controllers/ShipsController.cs))
 
-### Chart of Accounts (COA)
 
-- **7000000** OPERATING EXPENSES (Parent)  
-  - **7100000** AWARD AND GRANT TO INDIVIDUALS (Child of 7000000)  
+| Method | Route | Result |
+|---|---|---|
+| POST | `/api/v1/ships` with `{ "code": "SHIP09", "name": "...", "fiscalYear": "0403" }` | 201 |
+| GET | `/api/v1/ships?status=` | 200 |
+| GET | `/api/v1/ships/{shipCode}` | 200 |
 
-### Budget Data
+Ship lists show every status unless `status=Active` or `status=Inactive` is given.
 
-| ShipCode | AccountNumber | AccountPeriod | BudgetValue |
-|----------|---------------|---------------|-------------|
-| SHIP01   | 7135000       | 2025-01       | 0           |
-| SHIP01   | 7135000       | 2025-01       | 1000        |
-| SHIP01   | 7135000       | 2025-02       | 1200        |
-| ...      | ...           | ...           | ...         |
-| SHIP01   | 7135000       | 2025-12       | 900         |
+### Crew ([CrewController](src/ShipManagement.Api/Controllers/CrewController.cs))
 
-### Account Transactions
+Crew will have rank assigned to them, which means current rank of that crew member. The `CrewServiceHistory` table will also record the Crew's Rank to record what rank was the crew is on that service date and ship
 
-| ShipCode | AccountNumber | AccountPeriod | ActualValue |
-|----------|---------------|---------------|-------------|
-| SHIP01   | 7135000       | 2025-01       | 300         |
-| SHIP01   | 7135000       | 2025-01       | 0           |
-| SHIP01   | 7135000       | 2025-01       | 700         |
+| Method | Route | Result |
+|---|---|---|
+| GET | `/api/v1/ships/{shipCode}/crew?sortBy=&sortDirection=&search=` | 200 |
 
----
+### Financial reports ([FinancialReportsController](src/ShipManagement.Api/Controllers/FinancialReportsController.cs))
+Following the requirement, the financial reports only cover for active ships, added total of the selected ship-period to the response, for easier look up of the total
 
-## Challenge Requirements
+| Method | Route | Result |
+|---|---|---|
+| GET | `/api/v1/ships/{shipCode}/financial-reports/detail?period=2025-07` | 200 |
+| GET | `/api/v1/ships/{shipCode}/financial-reports/summary?period=2025-07` | 200 |
 
-### 1. Database Challenge
+Both reports carry `totals` in their header; use those rather than adding up the lines (interpretation 2).
 
-1. **Design the Database Schema**
-   - Create an Entity Relationship Diagram (ERD) based on the provided business context.
-   - Write the SQL queries in T-SQL (i.e. SQL Server-compatible). Assume that the target database runs on SQL Server Express or Azure SQL Database. Avoid MySQL-specific syntax.
-   - Identify and define necessary entities, relationships, and data types.
-   - Provide DDL (CREATE TABLE) scripts for all necessary entities.
-   - Include primary keys, foreign keys, and appropriate constraints (e.g., budget and actual values must not be negative).
-
-2. **DDL Scripts**  
-   - Write SQL scripts to create the necessary tables and relationships.
-   - Avoid hardcoding assumptions — focus on building a flexible and normalized design.
-
-3. **Insert Sample Data**  
-   - Include meaningful sample data covering:
-     - At least 5 ships with varying status (active/inactive) and fiscal years (e.g., Jan–Dec, Apr–Mar).
-     - Crew records with realistic service history (e.g., onboard, relief due, sign-off) with **at least 20 crew members per ship**, including a variety of ranks and overlapping service periods.
-     - Rank types and references for crew with **at least 5 distinct crew rank types**.
-     - Chart of Accounts with at least 5 parent accounts, each having a minimum of 5 child accounts arranged in a hierarchy of at least 2 levels.
-     - Budget data for at least 3 ships (aligned with the crew data), spanning fiscal years 0112 and 0403, covering the full periods of 2024 and 2025, with values for a minimum of 5 accounts.
-     - Account transaction data for at least 3 ships (corresponding to those in the budget and crew data), covering fiscal years 0112 and 0403, including at least 6 periods in 2025 and the full period of 2024.
-
-4. **Stored Procedures / Views**  
-   - Crew List: Create a stored procedure that returns crew members currently onboard or relief due for a selected ship as of today's date, supporting:
-     - Pagination (page size and page number)
-     - Sorting by any column (Rank Name, Crew ID, First/Last Name, Age, Nationality, SignOnDate, Status)
-     - Searching (filter by any column except Status, including partial date matches like `05 Apr`)
-     - Exclude any crew members who have signed off (i.e., crew with a non-null SignOffDate).
-   
-   - Financial Reports: Create stored procedures to return detailed and summary financial expense reports for a specific ship and period, including:
-     - COA Description and Account Number
-     - Actual and Budget values for the selected period
-     - Variances (Actual - Budget)
-     - Year-To-Date (YTD) Actuals, Budgets, and Variances calculated based on the ship’s fiscal year
-    
-#### Financial Data Notes (Summary)
-
-- Budgets and actual transaction amounts are recorded at the child account level only.
-- Parent account values must be calculated by aggregating their child accounts.
-- Fiscal year codes (e.g., "0112" for Jan-Dec, "0403" for Apr-Mar) define the YTD calculation period.
-- Stored procedures must calculate monthly and YTD values for budget and actuals, as well as variances.
-- `0` and `NULL` are not the same. `0` indicates a value of zero (e.g. zero cost). `NULL` means the value is unknown, missing, or not applicable.
-- Only include records where budget or actual values are non-zero.
-    
-#### Example Output (Crew List)
-
-| Rank Name      | Crew Member ID | First Name | Last Name  | Age | Nationality | SignOnDate | Status   |
-|----------------|----------------|------------|------------|-----|-------------|------------|----------|
-| Master         | CREW001        | Soka       | Philip     | 45  | Greek       | 05 Apr 2025| Onboard  |
-| Chief Engineer | CREW002        | Masteros   | Philip     | 45  | Greek       | 05 Apr 2025| Onboard  |
-| Chief Officer  | CREW003        | John       | Masterbear | 50  | Greek       | 08 Apr 2025| Onboard  |
-| Cadet          | CREW004        | Bob        | Marley     | 27  | Mexican     | 05 Apr 2025| Onboard  |
-| Oiler          | CREW005        | John       | Chena      | 30  | Mexican     | 08 Apr 2025| Relief Due |
-
-#### Example Output (Financial Report Detail)
-
-| COA Description            | Account Number | Actual (Jul 2025) | Budget (Jul 2025) | Variance Actual | Actual YTD (Jan-Jul 2025) | Budget YTD (Jan-Jul 2025) | Variance YTD |
-|----------------------------|----------------|-------------------|-------------------|-----------------|---------------------------|---------------------------|--------------|
-| OPERATING EXPENSE           | 7000000        | 3300              |                   | 3300            | 9600                      | 9900                      | 0            |
-| AWARD AND GRANT TO INDIVIDUALS | 7100000        | 3300              | 3300              | 0               | 9600                      | 9900                      | 0            |
-| AWARDS                     | 7120000        |                   | 1000              | 1100            | -100                      | 3200                      | 3300         | -100         |
-| SCHOLARSHIPS               | 7135000        | 2300              | 2200              | 100             | 6400                      | 6300                      | 100          |
-
-Access all data only via stored procedures. Use realistic data and ensure correctness of fiscal year–based YTD calculations.
-
----
-
-### 2. API Challenge
-
-#### Objectives:
-
-- Build REST APIs in C# that consume your stored procedures.
-- Implement endpoints for users, ships, crews, and financial reporting.
-- Implement the following user stories (including but not limited to):
-  - Add and list users.
-  - Add and list ships.
-  - Assign ships to users and retrieve ships by user.
-  - Retrieve crew lists for ships (per database SP).
-  - Retrieve financial reports per ship and accounting period (per database SP).
-
-#### Requirements
-
-- APIs should interact only with the database via stored procedures.
-- APIs should handle errors and edge cases gracefully
-- Follow RESTful principles.
-- Follow best practices in code structure, naming, and testability.
-- Use appropriate HTTP methods and status codes.
-- Write unit tests using xUnit.
-
----
-
-## Evaluation Criteria
-
-Your submission will be evaluated based on the following aspects:
-
-- **Database design:** Appropriate data types, constraints, lengths, relationships, and normalization.
-- **Stored procedure logic:** Accurate calculations covering all required features and functions. Emsire stored procedures are safe from SQL injection.
-- **Code quality and readability:** Clean, maintainable, and well-structured code following consistent naming and formatting conventions.
-- **Testing:** Unit tests or scripts demonstrating correctness of the logic and covering both typical and edge cases.
-- **Error and exception handling:** Robust handling of edge cases, validation errors, and unexpected failures, with meaningful error codes/messages.
-- **API validation and input handling:** Validate all API inputs (e.g., required fields, date formats) properly with clear error messages and appropriate HTTP status codes.
-- **Best practices and principles:** Adherence to clean code, modularity, and design patterns.
-- **Basic system design:** Overall architecture and scalability considerations.
-- **Documentation:** Clear README explaining your design decisions and how to run your solution.
-
-### Nice to have
-
-- Simple authentication procedure for the API (e.g. JWT auth or API key-based)
-- Use of scalar or table-valued functions to promote logic reuse.
-- Basic logging for key actions.
-- Swagger UI for API documentation.
-- Docker setup for easy environment setup and deployment.
-- Basic CI scripting to automate tests or builds.
-
----
-
-## Deliverable
-
-Please create a **GitHub repository** containing your full solution, including:
-
-- Database scripts (DDL, stored procedures, sample data, and ERD)
-- API source code and tests
-- Documentation (README)
-- Any additional files (e.g., Dockerfile, CI scripts, Swagger specs)
-
-Share the GitHub repo link with us via e-mail.
-
----
-
-If you have any questions or need clarifications, feel free to contact us by e-mail.
-
-[^1]: Reference for crew ranks: [https://nedcon.ro/crew-structure-on-board-merchant-ships-deck-department/](https://nedcon.ro/crew-structure-on-board-merchant-ships-deck-department/ )
-[^2]: Reference for chart of accounts: [https://www.gocivilairpatrol.com/media/cms/R173_001_CoA_3918FC7AF372F.pdf](https://www.gocivilairpatrol.com/media/cms/R173_001_CoA_3918FC7AF372F.pdf)
+### Budgets ([BudgetsController](src/ShipManagement.Api/Controllers/BudgetsController.cs))
+
+I assume budget should be 1 per period, so if the user put wrong data, the budget can be updated, but record the history. Unless, in the future, there will be budget by cateogry, then it will be budget per category-period.
+
+A budget is set for one child account and month. Sending it again replaces the value, and the old value is kept in the budget history. The value must be zero or more with at most two decimal places; more places are rejected, not rounded. A budget entered by mistake is removed with `DELETE`, which is not the same as setting it to 0: the report then shows no budget (`null`) instead of a budget of 0, and the deleted value stays in the history. Budgets can be set, listed and read for inactive ships, although those ships cannot be reported.
+
+| Method | Route | Result |
+|---|---|---|
+| GET | `/api/v1/ships/{shipCode}/budgets?period=&accountNumber=` | 200 |
+| GET | `/api/v1/ships/{shipCode}/budgets/{accountNumber}/{period}` | 200 |
+| PUT | `/api/v1/ships/{shipCode}/budgets/{accountNumber}/{period}` with `{ "value": 1000 }` | 201, or 200 if it replaced the budget |
+| DELETE | `/api/v1/ships/{shipCode}/budgets/{accountNumber}/{period}` | 204 |
+
+
+
+### Account transactions ([AccountTransactionsController](src/ShipManagement.Api/Controllers/AccountTransactionsController.cs))
+
+As for the Transaction, I assume, one ship can does multiple transaction per month, so there is no limitation for only one transaction per period.
+
+Actuals are account transactions, and a month can hold several for the same account; the reports add them up. A wrong transaction is corrected with `PUT` (its account, period and value are replaced) or removed with `DELETE`. Either way only that transaction changes, and its previous version is kept in the transaction history. A transaction cannot be moved to another ship: delete it and post it again. Values follow the same rules as budgets, and inactive ships are accepted.
+
+`reference` (for example an invoice number, up to 50 characters) and `description` (up to 200) are optional. They are trimmed, and blank text is stored as none. A reference does not have to be unique, because one invoice can be split over several accounts; `?reference=` lists every part of it, ignoring letter case. A correction replaces both fields too, so leaving one out clears it.
+
+| Method | Route | Result |
+|---|---|---|
+| POST | `/api/v1/ships/{shipCode}/account-transactions` with `{ "accountNumber": "7120000", "period": "2025-07", "value": 2500, "reference": "INV-2025-0713", "description": "..." }` | 201 |
+| GET | `/api/v1/ships/{shipCode}/account-transactions?period=&accountNumber=&reference=` | 200 |
+| GET | `/api/v1/ships/{shipCode}/account-transactions/{transactionId}` | 200 |
+| PUT | `/api/v1/ships/{shipCode}/account-transactions/{transactionId}` with the same body as POST | 200 |
+| DELETE | `/api/v1/ships/{shipCode}/account-transactions/{transactionId}` | 204 |
+
+
+
+### Health (mapped in [Program.cs](src/ShipManagement.Api/Program.cs))
+
+| Method | Route | Result |
+|---|---|---|
+| GET | `/health` | 200, or 503 if the database cannot be reached |
+
+### Errors
+
+Errors are [problem details](https://www.rfc-editor.org/rfc/rfc9457) with a `traceId`:
+
+| Status | Meaning |
+|---|---|
+| 400 | Invalid input; the fields are listed |
+| 401 | API key missing or wrong |
+| 404 | Not found |
+| 409 | Duplicate ship code, or the ship is inactive |
+| 503 | Database unavailable |
+| 500 | Unexpected error; details go to the log, not to the caller |
+
+## Design
+
+### Structure
+
+```
+database/   schema, functions, procedures, security, reference and sample data
+src/
+  ShipManagement.Api             controllers, authentication, errors, Swagger
+  ShipManagement.Core            models, validation, services, repository interfaces
+  ShipManagement.Infrastructure  repositories that call stored procedures
+  ShipManagement.DbMigrator      deploys database/ (local, Docker, CI and tests)
+tests/
+  ShipManagement.UnitTests         no database
+  ShipManagement.IntegrationTests  real SQL Server
+```
+
+### Stored procedures only, enforced by the database
+
+- All application access goes through one class, [StoredProcedureExecutor](src/ShipManagement.Infrastructure/Data/StoredProcedureExecutor.cs), which only issues stored procedure calls.
+- Application procedures live in the `api` schema. The role `ship_api_executor` has `EXECUTE` on that schema and no rights on tables. A test proves that direct table access is denied.
+
+### No SQL injection surface
+
+There is no dynamic SQL in the application procedures. The crew list sorts through `CASE` expressions over a fixed list of columns.
+Search text is always a parameter and its `LIKE` wildcards are escaped.
+Parameters that must match a fixed list are declared wider than any valid value, because SQL Server silently truncates input and could otherwise turn a bad value into a valid one.
+Ship codes, account numbers, user and ship names and account descriptions have one character to spare in every `api` procedure for the same reason, so a value that is too long is rejected instead of cut short. They are measured before they are trimmed, so a value cut short cannot pass once trimmed.
+
+### Database decisions
+
+| Decision | Reason |
+|---|---|
+| `ShipCode`, `CrewMemberId` and `AccountNumber` are primary keys | The brief treats these codes as identity |
+| `AccountPeriod` is a `DATE` limited to the first of a month | Fiscal ranges become simple comparisons and a month has one representation. It is the accounting month, not the date a transaction happened, so every stored value is day 1; the API shows it as `yyyy-MM` |
+| Transactions are corrected in place, not reversed | Actuals may not be negative, so a negative reversing entry is not possible. The history keeps the audit trail instead |
+| Postings to child accounts only, and accounts placed under parent accounts only, checked by the procedures that write them | All writes go through the `api` procedures, so the tables need no extra type columns; see the [ERD](docs/ERD.md) |
+
+Functions hold the reusable rules: age, crew status, fiscal year start, variance and variance %, account roll-up and the report itself.
+
+## Interpretations
+
+The brief leaves some points open. These are the choices made.
+
+1. **Status between 1 and 30 days past the end of contract.** Not defined by the brief. Treated as Onboard, because the person is still on the ship. This is also confirmed through email with Nada
+2. **Rank per ship.** "Typically one" per rank is not enforced, since a ship normally has several able seamen.
+3. **Ship codes and crew member ids.** The brief gives no format. Its samples (`SHIP01`, `CREW001`) are short codes of letters and digits, so both are limited to 1 to 10 letters or digits. This also keeps ship codes safe in URLs such as `/api/v1/ships/SHIP01`.
+4. **Variance sign.** Variance is actual minus budget, as the brief defines it. Every account is an expense, so a positive variance means spending above budget (unfavourable) and a negative one spending below budget.
+
+
+## Known limits
+
+- The API key identifies an application, not a person, so there is no per-user authorisation. Ship assignments are data and do not restrict access.
+- `CurrentRankId` does not change by itself when a contract at a new rank begins; the promotion has to be recorded. No endpoint writes crew data yet.
+- The database does not prevent one person from having overlapping contracts on two ships. My assumption is when the crew term is about to end, and already applied to another ship then the date might overlap.
+- **No period lock (month-end close).** Budgets and transactions of any month, including one already reported, can still be changed, so a report run again later may differ from the copy that was sent. The history tables record every change and when it was made, so a late change can be found, and `FOR SYSTEM_TIME AS OF` shows the figures as they stood on a given date. 
+- The history records when a budget or transaction changed, not who changed it, because the API key does not identify a person.
